@@ -1,0 +1,11 @@
+id                = "Notula"
+name              = "Notula"
+version           = "1.0.0"
+main_exe          = "Notula.exe"
+icon              = "resources/icon.ico"
+accent            = "#d97706"
+description       = "Fast local-first multi-tab scratchpad & plain-text editor"
+needs_webview2    = false
+data_folders      = ['%APPDATA%\notula']
+legacy_names      = ["Notula", "Lumina Quick Note"]
+app_user_model_id = "com.nihil.notula"

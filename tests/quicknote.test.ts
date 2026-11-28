@@ -1,0 +1,74 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { SessionCache } from '../src/main/cache'
+import { documentArgsFrom } from '../src/main/paths'
+import { parseSession, type Session } from '../src/shared/quicknoteSession'
+
+const dirs: string[] = []
+async function temp(): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'notula-test-'))
+  dirs.push(dir)
+  return dir
+}
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map((d) => fs.rm(d, { recursive: true, force: true })))
+})
+
+const session: Session = {
+  version: 1,
+  buffers: [
+    { id: 'one', createdAt: 1, updatedAt: 1, text: 'unfinished sentence', cursor: 7 },
+    { id: 'two', createdAt: 2, updatedAt: 3, text: 'second draft', cursor: 4 }
+  ]
+}
+
+describe('Quick Note persistence', () => {
+  it('restores multiple drafts and cursor positions after reopening', async () => {
+    const file = path.join(await temp(), 'cache', 'session.json')
+    await new SessionCache(file).write(session)
+    expect(await new SessionCache(file).load()).toEqual(session)
+  })
+  it('serializes snapshots so an older write cannot replace the latest', async () => {
+    const cache = new SessionCache(path.join(await temp(), 'session.json'))
+    await Promise.all([cache.write(session), cache.write({ version: 1, buffers: [] })])
+    expect((await cache.load()).buffers).toEqual([])
+  })
+  it('reports a corrupt cache without replacing it', async () => {
+    const file = path.join(await temp(), 'session.json')
+    await fs.writeFile(file, '{broken')
+    await expect(new SessionCache(file).load()).rejects.toThrow()
+    expect(await fs.readFile(file, 'utf8')).toBe('{broken')
+  })
+  it('can retry after a filesystem failure', async () => {
+    const dir = await temp()
+    const parent = path.join(dir, 'cache')
+    await fs.writeFile(parent, 'blocked')
+    const cache = new SessionCache(path.join(parent, 'session.json'))
+    await expect(cache.write(session)).rejects.toThrow()
+    await fs.unlink(parent)
+    await cache.write(session)
+    expect(await cache.load()).toEqual(session)
+  })
+  it('rejects duplicate buffers and invalid cursor positions', () => {
+    expect(() => parseSession({ version: 1, buffers: [session.buffers[0], session.buffers[0]] })).toThrow()
+    expect(() => parseSession({ version: 1, buffers: [{ ...session.buffers[0], cursor: 999 }] })).toThrow()
+  })
+})
+
+describe('file arguments on the command line', () => {
+  it('skips the binary, and one more when not packaged', () => {
+    expect(documentArgsFrom(['Notula.exe', 'a.txt'], true)).toEqual(['a.txt'])
+    expect(documentArgsFrom(['electron.exe', '.', 'a.txt'], false)).toEqual(['a.txt'])
+  })
+
+  it('ignores switches so Chromium flags never look like a file', () => {
+    expect(documentArgsFrom(['Notula.exe', '--no-sandbox', 'a.md'], true)).toEqual(['a.md'])
+  })
+
+  it('accepts every supported text document type', () => {
+    const argv = ['Notula.exe', 'a.md', 'b.txt', 'c.json', 'd.png']
+    expect(documentArgsFrom(argv, true)).toEqual(['a.md', 'b.txt', 'c.json'])
+  })
+})
