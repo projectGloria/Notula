@@ -133,6 +133,97 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 1px s
 .toolbar button:hover { color: var(--ink) }
 .toolbar i { height: 18px; border-left: 1px solid var(--border-color); margin: 0 4px }
 
+.workspace, .editor-pane {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.editor-pane { flex-direction: column }
+
+#folder-sidebar {
+  display: flex;
+  flex: 0 0 clamp(112px, 28vw, 230px);
+  flex-direction: column;
+  min-width: 0;
+  border-right: 1px solid var(--border-color);
+  user-select: none;
+}
+#folder-sidebar[hidden] { display: none }
+.folder-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  border-bottom: 1px solid var(--border-color);
+  padding: 0 5px 0 9px;
+}
+#folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#close-folder {
+  padding: 0 5px;
+  font-size: 16px;
+}
+#folder-entries {
+  overflow: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-color) transparent;
+}
+.folder-nested { padding-left: 13px }
+#folder-entries summary, .folder-file {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.folder-file {
+  display: block;
+  width: 100%;
+  padding-left: 17px;
+  text-align: left;
+}
+.folder-file[aria-current=true] {
+  border-left-color: var(--tab-accent);
+  background: var(--tab-active-bg);
+}
+#folder-entries summary:hover {
+  border-color: var(--border-color);
+  background: rgba(128, 128, 128, 0.15);
+}
+#folder-entries summary:focus-visible {
+  outline: 1px solid var(--tab-accent);
+  outline-offset: -1px;
+}
+.folder-file:focus-visible { outline-offset: -1px }
+#open-folder, #close-folder, #folder-entries summary, .folder-file {
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+#open-folder:active, #close-folder:active, #folder-entries summary:active, .folder-file:active {
+  background: var(--selection-bg);
+}
+#open-folder:disabled {
+  opacity: 0.45;
+  background: transparent;
+  border-color: transparent;
+  cursor: default;
+}
+.folder-message {
+  padding: 5px 6px;
+  color: var(--tab-ink);
+}
+@media (max-width: 650px) {
+  .toolbar, .toolbar-left { flex-wrap: wrap }
+}
+
 /* Tabs container and items (Left aligned, close button on hover) */
 #drafts {
   display: flex;

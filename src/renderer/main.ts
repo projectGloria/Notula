@@ -11,6 +11,7 @@ import { initTheme, buildThemeEditorModal } from './themeManager'
 import { initShortcuts, getShortcuts, matchesShortcut, buildShortcutModal } from './shortcutManager'
 import { FindReplaceController } from './findReplace'
 import { buildSettingsModal } from './settingsManager'
+import { createFolderSidebar } from './folderSidebar'
 
 declare global {
   interface Window {
@@ -28,6 +29,10 @@ const readerWrap = document.querySelector<HTMLDivElement>('#reader-wrap')!
 const reader = document.querySelector<HTMLElement>('#reader')!
 const gutter = document.querySelector<HTMLElement>('#gutter')!
 const editorWrap = document.querySelector<HTMLElement>('#editor-wrap')!
+const openFolderButton = document.querySelector<HTMLButtonElement>('#open-folder')!
+const folderSidebar = createFolderSidebar(api.listFolder, pathKey, (path) => {
+  if (!busy) void api.openPaths([path]).then(openResults, error)
+})
 
 let readMode = false
 let session: Session = { version: 1, buffers: [] }
@@ -37,6 +42,7 @@ let busy = false
 let timer: ReturnType<typeof setTimeout>
 let writes = Promise.resolve()
 let saving: Promise<void> | undefined
+let launchQueue = Promise.resolve()
 
 /**
  * What a brand-new note is written with.
@@ -181,17 +187,15 @@ const findController = new FindReplaceController(
 
 /* --------------------------------------------------------- file identity */
 
-/**
- * Whether two paths name the same file.
- *
- * Windows paths differ only by case, and a drive letter is a reliable enough
- * tell to fold them without asking the main process what platform this is.
- * Getting this wrong opens a second tab onto one file, and then one of the two
- * silently overwrites the other's edits.
- */
+// Normalize Windows casing and separators so Explorer and the sidebar share tabs.
+const windowsPaths = /Windows/i.test(navigator.userAgent)
+
+function pathKey(path: string): string {
+  return windowsPaths ? path.replace(/\\/g, '/').toLowerCase() : path
+}
+
 function samePath(a: string, b: string): boolean {
-  const windows = /^[A-Za-z]:[\\/]/.test(a)
-  return windows ? a.toLowerCase() === b.toLowerCase() : a === b
+  return pathKey(a) === pathKey(b)
 }
 
 function findByPath(filePath: string): Draft | undefined {
@@ -314,6 +318,7 @@ function render(): void {
   // carries the short name, so repeating it there would say nothing new.
   document.querySelector('#title')!.textContent = `${mark}${active.filePath ?? label}${TITLE_SUFFIX}`
   syncFileStatus()
+  folderSidebar.select(active.filePath ?? null)
   metrics()
   if (findController) findController.search(false)
   if (readMode) updateReader()
@@ -367,6 +372,7 @@ function openResults(results: FileOpenResult[]): void {
       // unsaved edits in it must not be a way to lose them.
       if (!isDirty(existing)) {
         Object.assign(existing, { text: result.doc.text, savedText: result.doc.text, eol: result.doc.eol, encoding: result.doc.encoding, bom: result.doc.bom })
+        existing.cursor = Math.min(existing.cursor, existing.text.length)
         histories.delete(existing)
       } else if (existing.savedText !== result.doc.text) {
         failures.push(`${baseName(result.doc.path)} changed on disk. Your edits are kept; use Save As to save a copy.`)
@@ -673,6 +679,14 @@ function duplicateCurrentLine(): void {
 // Toolbar button listeners
 document.querySelector<HTMLButtonElement>('#new')!.onclick = newDraft
 document.querySelector<HTMLButtonElement>('#open')!.onclick = () => { void openFromDialog() }
+openFolderButton.onclick = async () => {
+  try {
+    const folder = await api.chooseFolder()
+    if (folder) folderSidebar.show(folder)
+  } catch (e) {
+    error(e)
+  }
+}
 document.querySelector<HTMLButtonElement>('#save')!.onclick = () => { void save() }
 document.querySelector<HTMLButtonElement>('#save-as')!.onclick = () => { void saveAs() }
 document.querySelector<HTMLButtonElement>('#undo')!.onclick = () => {
@@ -770,9 +784,19 @@ api.onNew?.(() => {
   void persist().catch(error)
 })
 
-api.onOpenFiles((results) => {
-  if (busy) return
-  openResults(results)
+function drainLaunches(): void {
+  launchQueue = launchQueue.then(async () => {
+    const { files, folder } = await api.takePendingLaunches()
+    if (folder) folderSidebar.show(folder)
+    if (files.length) {
+      await saving
+      openResults(files)
+    }
+  }).catch(error)
+}
+
+api.onLaunchQueued(() => {
+  if (loaded) drainLaunches()
 })
 
 // Editor input listeners
@@ -953,17 +977,10 @@ void api.load().then(async (restored) => {
   active = session.buffers[session.buffers.length - 1]
   if (!active) add(); else render()
   loaded = true
+  openFolderButton.disabled = false
   editor.disabled = false
   editor.focus()
   status.textContent = warnings.length ? warnings.join(' ') : isDirty(active) ? modifiedLabel() : 'Ready'
 
-  // A double-click that started this process queued its file before there was
-  // a renderer to show it in. Draining here rather than pushing from main is
-  // what makes a cold start and an already-running window the same code path.
-  try {
-    const pendingOpen = await api.takePendingFiles()
-    if (pendingOpen.length) openResults(pendingOpen)
-  } catch (e) {
-    error(e)
-  }
+  drainLaunches()
 }, error)

@@ -26,6 +26,7 @@
 !define NOTULA_PROGID "Notula.Document"
 !define NOTULA_CAPS "Software\Notula\Capabilities"
 !define NOTULA_APPKEY "Software\Classes\Applications\${NOTULA_EXE}"
+!define NOTULA_FOLDER_VERB "Software\Classes\Directory\shell\projectGloria.Notula"
 
 !macro NotulaExtAdd EXT
   WriteRegStr SHCTX "Software\Classes\SystemFileAssociations\.${EXT}\shell\${NOTULA_VERB}" "" "Open with ${NOTULA_NAME}"
@@ -176,12 +177,16 @@
   CreateShortCut "$SMPROGRAMS\${NOTULA_NAME}.lnk" "$INSTDIR\${NOTULA_EXE}" "" "$INSTDIR\resources\icon.ico" 0
   !insertmacro NotulaAppAdd
   !insertmacro NotulaExtsForEach NotulaExtAdd
+  WriteRegStr SHCTX "${NOTULA_FOLDER_VERB}" "" "Open /w Notula"
+  WriteRegStr SHCTX "${NOTULA_FOLDER_VERB}" "Icon" "$INSTDIR\resources\icon.ico"
+  WriteRegStr SHCTX "${NOTULA_FOLDER_VERB}\command" "" '"$INSTDIR\${NOTULA_EXE}" "%1"'
   ; SHCNE_ASSOCCHANGED: Explorer caches associations and context menus, so
   ; without this the new app and verb only appear after a sign-out.
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 
 !macro customUnInstall
+  DeleteRegKey SHCTX "${NOTULA_FOLDER_VERB}"
   !insertmacro NotulaShortcutsRemove
   !insertmacro NotulaExtsForEach NotulaExtRemove
   !insertmacro NotulaAppRemove

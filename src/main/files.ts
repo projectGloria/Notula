@@ -19,12 +19,43 @@ import {
   detectEol,
   encodeText,
   fromEditorText,
+  isTextDocumentPath,
   looksBinary,
   toEditorText,
   type Encoding,
   type Eol
 } from '@shared/textFiles'
-import type { FileOpenResult } from '@shared/quicknoteSession'
+import type { FileOpenResult, FolderEntry, LaunchTargets } from '@shared/quicknoteSession'
+
+const entryNames = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+export async function listFolder(folder: string): Promise<FolderEntry[]> {
+  const entries: FolderEntry[] = []
+  for (const entry of await fs.readdir(folder, { withFileTypes: true })) {
+    const entryPath = path.join(folder, entry.name)
+    let directory = entry.isDirectory()
+    if (entry.isSymbolicLink()) {
+      directory = (await fs.stat(entryPath).catch(() => null))?.isDirectory() ?? false
+    } else if (!directory && !entry.isFile()) {
+      continue
+    }
+    entries.push({ name: entry.name, path: entryPath, directory })
+  }
+  return entries.sort((a, b) => Number(b.directory) - Number(a.directory) || entryNames.compare(a.name, b.name))
+}
+
+export async function readLaunchTargets(
+  targets: { path: string; openAnyFile: boolean }[]
+): Promise<LaunchTargets> {
+  let folder: string | null = null
+  const files: string[] = []
+  for (const target of targets) {
+    const stat = await fs.stat(target.path).catch(() => null)
+    if (stat?.isDirectory()) folder = target.path
+    else if (target.openAnyFile || isTextDocumentPath(target.path)) files.push(target.path)
+  }
+  return { folder, files: await readDocuments(files) }
+}
 
 /**
  * Past this a `<textarea>` stops being an editor and starts being a hang.

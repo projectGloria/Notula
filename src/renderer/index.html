@@ -16,6 +16,7 @@
     <div class="toolbar-left">
       <button id="new" title="New note (Ctrl+N)">▧ New</button>
       <button id="open" title="Open file (Ctrl+O)">▤ Open</button>
+      <button id="open-folder" title="Open Folder" disabled>Folder</button>
       <button id="save" title="Save (Ctrl+S)">▣ Save</button>
       <button id="save-as" title="Save As (Ctrl+Shift+S)">▤ Save As…</button>
       <i></i>
@@ -44,18 +45,29 @@
       </div>
     </div>
   </div>
-  <div id="drafts" role="tablist" aria-label="Open files and notes"></div>
-  <div id="find-replace-container" class="find-replace-panel"></div>
-  <main>
-    <div id="gutter" aria-hidden="true"><pre id="lines">1</pre></div>
-    <div id="editor-wrap">
-      <div id="backdrop" aria-hidden="true"><pre id="highlights"></pre></div>
-      <textarea id="editor" aria-label="Notula editor" wrap="off" spellcheck="false" disabled></textarea>
+  <div class="workspace">
+    <aside id="folder-sidebar" aria-label="Folder files" hidden>
+      <div class="folder-heading">
+        <strong id="folder-name"></strong>
+        <button id="close-folder" aria-label="Close Folder" title="Close Folder">×</button>
+      </div>
+      <div id="folder-entries"></div>
+    </aside>
+    <div class="editor-pane">
+      <div id="drafts" role="tablist" aria-label="Open files and notes"></div>
+      <div id="find-replace-container" class="find-replace-panel"></div>
+      <main>
+        <div id="gutter" aria-hidden="true"><pre id="lines">1</pre></div>
+        <div id="editor-wrap">
+          <div id="backdrop" aria-hidden="true"><pre id="highlights"></pre></div>
+          <textarea id="editor" aria-label="Notula editor" wrap="off" spellcheck="false" disabled></textarea>
+        </div>
+        <div id="reader-wrap" class="reader-wrap" style="display: none;">
+          <article id="reader" class="markdown-preview"></article>
+        </div>
+      </main>
     </div>
-    <div id="reader-wrap" class="reader-wrap" style="display: none;">
-      <article id="reader" class="markdown-preview"></article>
-    </div>
-  </main>
+  </div>
   <footer>
     <span id="status" role="status">Restoring…</span>
     <span id="metrics">length: 0   lines: 1</span>

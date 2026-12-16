@@ -1,5 +1,4 @@
 import path from 'node:path'
-import { isTextDocumentPath } from '@shared/textFiles'
 
 /** Windows paths differ only by case, so compare them folded there. */
 const fold = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p)
@@ -10,14 +9,15 @@ export function samePath(a: string, b: string): boolean {
 }
 
 /**
- * File arguments on a command line, in the order the OS gave them.
+ * File and folder arguments on a command line, in the order the OS gave them.
  *
  * Electron shifts argv by one when the app is not packaged, because the app
- * directory sits between the binary and the real arguments. Switches are
- * dropped so Chromium's own flags never look like a file.
+ * entry point sits between the binary and the real arguments. Electron can
+ * prepend Chromium switches to the forwarded second-instance arguments.
  */
-export function documentArgsFrom(argv: string[], packaged: boolean): string[] {
+export function launchArgsFrom(argv: string[], packaged: boolean): string[] {
   return argv
-    .slice(packaged ? 1 : 2)
-    .filter((arg) => !!arg && !arg.startsWith('-') && isTextDocumentPath(arg))
+    .slice(1)
+    .filter((arg) => !!arg && !arg.startsWith('-'))
+    .slice(packaged ? 0 : 1)
 }

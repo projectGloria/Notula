@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { SessionCache } from '../src/main/cache'
-import { documentArgsFrom } from '../src/main/paths'
+import { launchArgsFrom } from '../src/main/paths'
 import { parseSession, type Session } from '../src/shared/quicknoteSession'
 
 const dirs: string[] = []
@@ -57,18 +57,20 @@ describe('Quick Note persistence', () => {
   })
 })
 
-describe('file arguments on the command line', () => {
+describe('launch arguments on the command line', () => {
   it('skips the binary, and one more when not packaged', () => {
-    expect(documentArgsFrom(['Notula.exe', 'a.txt'], true)).toEqual(['a.txt'])
-    expect(documentArgsFrom(['electron.exe', '.', 'a.txt'], false)).toEqual(['a.txt'])
+    expect(launchArgsFrom(['Notula.exe', 'a.txt'], true)).toEqual(['a.txt'])
+    expect(launchArgsFrom(['electron.exe', '.', 'a.txt'], false)).toEqual(['a.txt'])
   })
 
   it('ignores switches so Chromium flags never look like a file', () => {
-    expect(documentArgsFrom(['Notula.exe', '--no-sandbox', 'a.md'], true)).toEqual(['a.md'])
+    expect(launchArgsFrom(['Notula.exe', '--no-sandbox', 'a.md'], true)).toEqual(['a.md'])
+    const forwarded = ['electron.exe', '--allow-file-access-from-files', '--source-app-id', 'main.js', 'Project Notes']
+    expect(launchArgsFrom(forwarded, false)).toEqual(['Project Notes'])
   })
 
-  it('accepts every supported text document type', () => {
-    const argv = ['Notula.exe', 'a.md', 'b.txt', 'c.json', 'd.png']
-    expect(documentArgsFrom(argv, true)).toEqual(['a.md', 'b.txt', 'c.json'])
+  it('passes folder names with spaces or extensions through to the filesystem', () => {
+    const argv = ['Notula.exe', 'Project Notes', 'Archive.png', 'a.md']
+    expect(launchArgsFrom(argv, true)).toEqual(['Project Notes', 'Archive.png', 'a.md'])
   })
 })

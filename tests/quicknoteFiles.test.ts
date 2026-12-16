@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { MAX_FILE_BYTES, readDocument, writeDocument } from '../src/main/files'
+import { listFolder, MAX_FILE_BYTES, readDocument, readLaunchTargets, writeDocument } from '../src/main/files'
 import { draftTitle, isDirty, parseSession, type Draft } from '../src/shared/quicknoteSession'
 import { encodeText } from '../src/shared/textFiles'
 
@@ -26,6 +26,39 @@ afterEach(async () => {
 
 const draft = (over: Partial<Draft> = {}): Draft => ({
   id: 'a', createdAt: 1, updatedAt: 1, text: '', cursor: 0, ...over
+})
+
+describe('opening a folder', () => {
+  it('lists nested folders and files of every extension without reading their contents', async () => {
+    const dir = await temp()
+    const nested = path.join(dir, 'Notes.md')
+    await fs.mkdir(nested)
+    await fs.writeFile(path.join(nested, 'README'), 'nested text')
+    await fs.writeFile(path.join(dir, 'image.png'), Buffer.from([0, 255]))
+    await fs.writeFile(path.join(dir, '.hidden'), 'hidden text')
+    expect(await listFolder(dir)).toEqual([
+      { name: 'Notes.md', path: nested, directory: true },
+      { name: '.hidden', path: path.join(dir, '.hidden'), directory: false },
+      { name: 'image.png', path: path.join(dir, 'image.png'), directory: false }
+    ])
+    expect(await listFolder(nested)).toEqual([
+      { name: 'README', path: path.join(nested, 'README'), directory: false }
+    ])
+    expect(await readDocument(path.join(nested, 'README'))).toMatchObject({ ok: true, doc: { text: 'nested text' } })
+  })
+
+  it('recognizes a folder with a text extension and still opens associated files', async () => {
+    const dir = await temp()
+    const folder = path.join(dir, 'Project Notes.txt')
+    const file = path.join(dir, 'notes.txt')
+    const image = path.join(dir, 'image.png')
+    await fs.mkdir(folder)
+    await fs.writeFile(file, 'notes')
+    await fs.writeFile(image, Buffer.from([0, 255]))
+    const result = await readLaunchTargets([file, folder, image].map((path) => ({ path, openAnyFile: false })))
+    expect(result.folder).toBe(folder)
+    expect(result.files).toMatchObject([{ ok: true, doc: { path: file, text: 'notes' } }])
+  })
 })
 
 describe('the buffer model', () => {

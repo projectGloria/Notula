@@ -1,10 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { samePath, documentArgsFrom } from './paths'
+import { samePath, launchArgsFrom } from './paths'
 import { SessionCache } from './cache'
 import { getSystemFonts } from './fonts'
-import { readDocuments, writeDocument } from './files'
+import { listFolder, readDocuments, readLaunchTargets, writeDocument } from './files'
 import {
   parseSession,
   type Draft,
@@ -38,45 +38,24 @@ export function startQuickNote(): void {
   const trusted = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean =>
     !!win && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame
 
-  /**
-   * Files the OS wants opened, waiting for a renderer to show them in.
-   *
-   * Same three arrival paths the Vault app has to cover, for the same reason:
-   * a double-click can reach us before the window exists, while we are already
-   * running (`second-instance`, or `open-file` on macOS), or several at once.
-   * Queueing puts all of them on one code path, and the renderer drains it on
-   * mount so a file that arrives against a cold start is never dropped.
-   */
-  const pendingFiles: string[] = []
-  let rendererLive = false
+  // The renderer drains these after restoring its tabs and on each subsequent launch.
+  const pendingLaunches: { path: string; openAnyFile: boolean }[] = []
 
-  function queueFiles(files: string[]): void {
-    for (const file of files) {
-      const abs = path.resolve(file)
-      if (!pendingFiles.includes(abs)) pendingFiles.push(abs)
+  function queueLaunches(paths: string[], cwd: string, openAnyFile = false): void {
+    for (const target of paths) {
+      pendingLaunches.push({ path: path.resolve(cwd, target), openAnyFile })
     }
-  }
-
-  /** Bring a file up: show the window, then hand it over or queue it. */
-  function deliver(files: string[]): void {
-    if (!files.length) return
+    if (!app.isReady()) return
+    const target = win
     show()
-    if (rendererLive && win) {
-      const target = win
-      void readDocuments(files.map((file) => path.resolve(file))).then((results) => {
-        if (!target.isDestroyed()) target.webContents.send('qn:openFiles', results)
-      })
-    } else {
-      queueFiles(files)
-    }
+    if (paths.length && target) target.webContents.send('qn:launchQueued')
   }
 
   // macOS delivers file arguments as an event, and only if we are listening
   // before the app is ready — which is why this sits here and not in `whenReady`.
   app.on('open-file', (event, filePath) => {
     event.preventDefault()
-    if (app.isReady()) deliver([filePath])
-    else queueFiles([filePath])
+    queueLaunches([filePath], process.cwd(), true)
   })
 
   async function closeWindow(): Promise<void> {
@@ -153,16 +132,13 @@ export function startQuickNote(): void {
         if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
       }
     })
-    // Only once the renderer is listening can a file be pushed at it; before
-    // that everything waits in `pendingFiles` and is drained on mount.
-    target.webContents.on('did-finish-load', () => { rendererLive = true })
     target.on('close', (event) => {
       if (!permitted && !isQuitting) {
         event.preventDefault()
         void closeWindow()
       }
     })
-    target.on('closed', () => { win = null; rendererLive = false })
+    target.on('closed', () => { win = null })
     const url = process.env.ELECTRON_RENDERER_URL
     if (url) void target.loadURL(url)
     else void target.loadFile(path.join(__dirname, '../renderer/index.html'))
@@ -170,11 +146,8 @@ export function startQuickNote(): void {
 
   // Double-clicking a file while Quick Note is running launches a second copy,
   // which hands its arguments to us and exits.
-  app.on('second-instance', (_event, argv) => {
-    if (!app.isReady()) return
-    const files = documentArgsFrom(argv, app.isPackaged)
-    if (files.length) deliver(files)
-    else show()
+  app.on('second-instance', (_event, argv, cwd) => {
+    queueLaunches(launchArgsFrom(argv, app.isPackaged), cwd)
   })
   app.on('before-quit', (event) => {
     isQuitting = true
@@ -184,7 +157,7 @@ export function startQuickNote(): void {
     app.quit()
   })
 
-  queueFiles(documentArgsFrom(process.argv, app.isPackaged))
+  queueLaunches(launchArgsFrom(process.argv, app.isPackaged), process.cwd())
 
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null)
@@ -228,9 +201,25 @@ export function startQuickNote(): void {
       return readDocuments(wanted)
     })
 
-    ipcMain.handle('qn:pendingFiles', (event): Promise<FileOpenResult[]> => {
+    ipcMain.handle('qn:pendingLaunches', (event) => {
       if (!trusted(event)) throw new Error('Invalid sender')
-      return readDocuments(pendingFiles.splice(0, pendingFiles.length))
+      return readLaunchTargets(pendingLaunches.splice(0))
+    })
+
+    ipcMain.handle('qn:chooseFolder', async (event) => {
+      if (!trusted(event)) throw new Error('Invalid sender')
+      if (!win) return null
+      const choice = await dialog.showOpenDialog(win, {
+        title: 'Open Folder',
+        properties: ['openDirectory']
+      })
+      return choice.canceled ? null : (choice.filePaths[0] ?? null)
+    })
+
+    ipcMain.handle('qn:listFolder', (event, folder: unknown) => {
+      if (!trusted(event)) throw new Error('Invalid sender')
+      if (typeof folder !== 'string' || !path.isAbsolute(folder)) throw new Error('Invalid folder path')
+      return listFolder(folder)
     })
 
     ipcMain.handle('qn:openDialog', async (event): Promise<FileOpenResult[]> => {

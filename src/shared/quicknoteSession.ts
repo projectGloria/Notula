@@ -95,6 +95,17 @@ export type FileOpenResult =
   | { ok: true; doc: FileDocument }
   | { ok: false; path: string; error: string }
 
+export interface FolderEntry {
+  name: string
+  path: string
+  directory: boolean
+}
+
+export interface LaunchTargets {
+  files: FileOpenResult[]
+  folder: string | null
+}
+
 /** Writing one produced a path, a cancellation, or a reason it did not. */
 export interface FileSaveResult {
   ok: boolean
@@ -120,10 +131,10 @@ export interface QuickApi {
   openDialog(): Promise<FileOpenResult[]>
   /** Read specific paths — a reload, or a file dropped on the window. */
   openPaths(paths: string[]): Promise<FileOpenResult[]>
-  /** Files the OS handed us before the renderer was listening. Call once, on mount. */
-  takePendingFiles(): Promise<FileOpenResult[]>
-  /** A file arrived while we were already running (second instance, or macOS). */
-  onOpenFiles(callback: (results: FileOpenResult[]) => void): void
+  chooseFolder(): Promise<string | null>
+  listFolder(path: string): Promise<FolderEntry[]>
+  takePendingLaunches(): Promise<LaunchTargets>
+  onLaunchQueued(callback: () => void): void
   /** The path behind a dropped `File`, which the renderer cannot read itself. */
   pathForFile(file: File): string
   exportSettings?(content: string): Promise<boolean>

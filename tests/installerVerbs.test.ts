@@ -7,6 +7,7 @@ import { TEXT_EXTENSIONS } from '../src/shared/textFiles'
 // places. This pins them together: registering an extension Notula refuses
 // would open an error, and a missing one is a silently absent "Open with" entry.
 const nsh = fs.readFileSync(path.join(__dirname, '..', 'resources', 'installer.nsh'), 'utf8')
+const gloria = fs.readFileSync(path.join(__dirname, '..', 'gloria.toml'), 'utf8')
 
 const exts = [...nsh.matchAll(/^\s*!insertmacro \$\{PER_EXT\} (\S+)\s*$/gm)].map((m) => m[1])
 
@@ -23,6 +24,14 @@ describe('installer registration of Notula', () => {
     expect(nsh).toContain(`!define NOTULA_EXE "Notula.exe"`)
     // Plain string: `${...}` here is NSIS syntax, not a JS interpolation.
     expect(nsh).toContain('\'"$INSTDIR\\${NOTULA_EXE}" "%1"\'')
+  })
+
+  it('registers the same folder verb in both installers', () => {
+    expect(gloria).toMatch(/^context_menu\s*=\s*"Open \/w Notula"$/m)
+    expect(nsh).toContain('Software\\Classes\\Directory\\shell\\projectGloria.Notula')
+    expect(nsh).toContain('WriteRegStr SHCTX "${NOTULA_FOLDER_VERB}" "" "Open /w Notula"')
+    expect(nsh).toContain('WriteRegStr SHCTX "${NOTULA_FOLDER_VERB}\\command" "" \'"$INSTDIR\\${NOTULA_EXE}" "%1"\'')
+    expect(nsh).toContain('DeleteRegKey SHCTX "${NOTULA_FOLDER_VERB}"')
   })
 
   it('only offers itself — never writes an extension default', () => {

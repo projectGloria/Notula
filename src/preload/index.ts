@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { FileOpenResult, QuickApi } from '../shared/quicknoteSession'
+import type { QuickApi } from '../shared/quicknoteSession'
 
 const api: QuickApi = {
   load: () => ipcRenderer.invoke('qn:load'),
@@ -12,10 +12,10 @@ const api: QuickApi = {
   flushed: (token, error) => ipcRenderer.send('qn:flushed', token, error),
   openDialog: () => ipcRenderer.invoke('qn:openDialog'),
   openPaths: (paths) => ipcRenderer.invoke('qn:openPaths', paths),
-  takePendingFiles: () => ipcRenderer.invoke('qn:pendingFiles'),
-  onOpenFiles: (callback) => {
-    ipcRenderer.on('qn:openFiles', (_e, results: FileOpenResult[]) => callback(results))
-  },
+  chooseFolder: () => ipcRenderer.invoke('qn:chooseFolder'),
+  listFolder: (path) => ipcRenderer.invoke('qn:listFolder', path),
+  takePendingLaunches: () => ipcRenderer.invoke('qn:pendingLaunches'),
+  onLaunchQueued: (callback) => { ipcRenderer.on('qn:launchQueued', () => callback()) },
   // A dropped `File` no longer carries a `path` property in a sandboxed
   // renderer; `webUtils` is the supported way to get one, and it has to be
   // called here because it comes from `electron`.
