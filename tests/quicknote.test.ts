@@ -30,6 +30,15 @@ describe('Quick Note persistence', () => {
     await new SessionCache(file).write(session)
     expect(await new SessionCache(file).load()).toEqual(session)
   })
+  it('restores scroll offsets alongside drafts from older sessions', async () => {
+    const cache = new SessionCache(path.join(await temp(), 'session.json'))
+    const scrolled = { ...session.buffers[0], scrollTop: 560, scrollLeft: 80 }
+    await cache.write({ version: 1, buffers: [scrolled, session.buffers[1]] })
+    expect((await cache.load()).buffers).toEqual([scrolled, session.buffers[1]])
+    expect(() => parseSession({
+      version: 1, buffers: [{ ...scrolled, scrollTop: -1 }]
+    })).toThrow()
+  })
   it('serializes snapshots so an older write cannot replace the latest', async () => {
     const cache = new SessionCache(path.join(await temp(), 'session.json'))
     await Promise.all([cache.write(session), cache.write({ version: 1, buffers: [] })])

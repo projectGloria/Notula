@@ -1,3 +1,6 @@
+import gloriaTheme from './gloria/gloria-color-theme.json'
+import gloriaData from './gloria/presets.json'
+
 export interface ThemeColors {
   paper: string
   ink: string
@@ -27,11 +30,37 @@ export interface TypographySettings {
 
 export interface ThemeConfig {
   name: string
+  gloriaPreset?: string
   colors: ThemeColors
   typography: TypographySettings
 }
 
+const gloriaColorKeys = {
+  paper: 'editor.background',
+  ink: 'editor.foreground',
+  chrome: 'editorGroupHeader.tabsBackground',
+  titlebar: 'titleBar.activeBackground',
+  gutter: 'editorGutter.background',
+  gutterInk: 'editorLineNumber.foreground',
+  tabBg: 'tab.inactiveBackground',
+  tabActiveBg: 'tab.activeBackground',
+  tabAccent: 'tab.activeBorder',
+  tabInk: 'foreground',
+  selectionBg: 'editor.selectionBackground',
+  caretColor: 'editorCursor.foreground',
+  borderColor: 'tab.inactiveBackground'
+} satisfies Record<keyof ThemeColors, keyof typeof gloriaTheme.colors>
+
+export const GLORIA_PRESETS = new Map(Object.entries(gloriaData.presets).map(([id, preset]) => [
+  id === 'default' ? 'gloria' : `gloria-${id}`,
+  { ...preset, colors: { ...gloriaTheme.colors, ...preset.colors } }
+]))
+
 export const PRESET_THEMES: Record<string, { name: string; colors: ThemeColors }> = {
+  ...Object.fromEntries([...GLORIA_PRESETS].map(([id, preset]) => [id, {
+    name: preset.name,
+    colors: Object.fromEntries(Object.entries(gloriaColorKeys).map(([key, source]) => [key, preset.colors[source]]))
+  }])),
   dark: {
     name: 'Dark',
     colors: {

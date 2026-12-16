@@ -1,0 +1,187 @@
+{
+  "presets": {
+    "default": {
+      "name": "Gloria Default",
+      "glow": {
+        "brightness": 0.45,
+        "whiteGlowRadius": 25,
+        "disableGlow": false
+      },
+      "colors": {},
+      "tokens": {}
+    },
+    "matrix": {
+      "name": "Matrix Rabbit",
+      "glow": {
+        "brightness": 0.65,
+        "whiteGlowRadius": 28,
+        "disableGlow": false
+      },
+      "colors": {
+        "editor.background": "#000802",
+        "editorGutter.background": "#000802",
+        "editorGroupHeader.tabsBackground": "#000802",
+        "tab.activeBackground": "#000802",
+        "tab.inactiveBackground": "#000802",
+        "titleBar.activeBackground": "#000802",
+        "sideBar.background": "#000802",
+        "activityBar.background": "#000802",
+        "statusBar.background": "#000802",
+        "editor.selectionBackground": "#005515",
+        "editor.inactiveSelectionBackground": "#00FF41",
+        "editorLineNumber.activeForeground": "#00FF41",
+        "tab.activeBorder": "#00FF41",
+        "activityBar.activeBorder": "#00FF41",
+        "list.hoverBackground": "#003b0f"
+      },
+      "tokens": {
+        "variables": "#00FF41",
+        "strings": "#a8ffb8",
+        "types": "#39ff14",
+        "brackets": "#00FF41"
+      }
+    },
+    "cyber": {
+      "name": "Cyber Cyan",
+      "glow": {
+        "brightness": 0.55,
+        "whiteGlowRadius": 30,
+        "disableGlow": false
+      },
+      "colors": {
+        "editor.background": "#020813",
+        "editorGutter.background": "#020813",
+        "editorGroupHeader.tabsBackground": "#020813",
+        "tab.activeBackground": "#020813",
+        "tab.inactiveBackground": "#01050c",
+        "sideBar.background": "#020813",
+        "editor.selectionBackground": "#004b6e",
+        "editor.inactiveSelectionBackground": "#00ffff66",
+        "editorLineNumber.activeForeground": "#00ffff",
+        "tab.activeBorder": "#00ffff",
+        "activityBar.activeBorder": "#ff0055"
+      },
+      "tokens": {
+        "variables": "#00ffff",
+        "strings": "#50fa7b",
+        "brackets": "#ff0055"
+      }
+    },
+    "crimson": {
+      "name": "Crimson Overdrive",
+      "glow": {
+        "brightness": 0.75,
+        "whiteGlowRadius": 32,
+        "disableGlow": false
+      },
+      "colors": {
+        "editor.background": "#090002",
+        "editorGutter.background": "#090002",
+        "editorGroupHeader.tabsBackground": "#090002",
+        "tab.activeBackground": "#090002",
+        "tab.inactiveBackground": "#050001",
+        "sideBar.background": "#090002",
+        "editor.selectionBackground": "#a80000",
+        "editor.inactiveSelectionBackground": "#ff003380",
+        "editorLineNumber.activeForeground": "#ff0033",
+        "tab.activeBorder": "#ff0033",
+        "activityBar.activeBorder": "#ff0033"
+      },
+      "tokens": {
+        "variables": "#ff0033",
+        "strings": "#ff9900",
+        "brackets": "#ff3366"
+      }
+    }
+  },
+  "roles": [
+    {
+      "id": "variables",
+      "glow": "ember",
+      "ruleNames": [
+        "Variables and Parameters",
+        "Object Properties",
+        "CSS Property Names (Red Glow)",
+        "CSS Variables (Red Glow)",
+        "Python Interpolation Expressions"
+      ]
+    },
+    {
+      "id": "strings",
+      "ruleNames": [
+        "String",
+        "CSS Values (Non-glowing)",
+        "Markdown Code (Non-glowing)"
+      ]
+    },
+    {
+      "id": "keywords",
+      "glow": "halo",
+      "ruleNames": [
+        "Keyword"
+      ]
+    },
+    {
+      "id": "selectors",
+      "glow": "halo",
+      "ruleNames": [
+        "CSS Selectors (White Glow)",
+        "CSS Curly Braces (White Glow)"
+      ]
+    },
+    {
+      "id": "functions",
+      "glow": "halo",
+      "ruleNames": [
+        "Function"
+      ]
+    },
+    {
+      "id": "types",
+      "ruleNames": [
+        "Types and Classes",
+        "HTML Attributes",
+        "CSS Functions (Non-glowing)",
+        "Markdown Links (Non-glowing)"
+      ]
+    },
+    {
+      "id": "numbers",
+      "ruleNames": [
+        "Number",
+        "HTML Character Entities",
+        "CSS Units (Non-glowing)"
+      ]
+    },
+    {
+      "id": "brackets",
+      "glow": "bracket",
+      "ruleNames": [
+        "Brackets (Glowing)"
+      ]
+    },
+    {
+      "id": "comments",
+      "ruleNames": [
+        "Comment",
+        "Markdown Quotes (Non-glowing)",
+        "Python Docstring Delimiters"
+      ]
+    },
+    {
+      "id": "headers",
+      "glow": "ember",
+      "ruleNames": [
+        "Markdown Headers (Red Glow)"
+      ]
+    },
+    {
+      "id": "tags",
+      "ruleNames": [
+        "Tag Fallback (Non-glowing)",
+        "HTML Tag Punctuation",
+        "CSS Round Brackets (Non-glowing)"
+      ]
+    }
+  ]
+}

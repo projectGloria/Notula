@@ -1,0 +1,9 @@
+File and folder icons from vscode-icons 13.0.0 by the vscode-icons team and contributors.
+Source: https://github.com/vscode-icons/vscode-icons
+Contributors: https://github.com/vscode-icons/vscode-icons/graphs/contributors
+
+The SVG artwork is reproduced unchanged. Upstream licenses the icons under
+Creative Commons Attribution-ShareAlike 4.0 International
+(https://creativecommons.org/licenses/by-sa/4.0/).
+Branded icons remain subject to their respective copyright licenses.
+The upstream MIT notice for the file associations is included in LICENSE.txt.

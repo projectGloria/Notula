@@ -1,17 +1,21 @@
 import './style.css'
 import { marked } from 'marked'
-import type { Draft, FileDocument, FileOpenResult, FileSaveResult, QuickApi, Session } from '../shared/quicknoteSession'
+import type { Draft, FileDocument, FileOpenResult, FileSaveResult, LaunchTargets, QuickApi, Session } from '../shared/quicknoteSession'
 import { draftTitle, isDirty } from '../shared/quicknoteSession'
 import { baseName, encodingLabel, eolLabel, type Eol } from '../shared/textFiles'
 import { APP_NAME } from '../shared/appNames'
 
 // Window and title-bar suffix; one const so the four call sites can't drift.
 const TITLE_SUFFIX = ` - ${APP_NAME}`
-import { initTheme, buildThemeEditorModal } from './themeManager'
-import { initShortcuts, getShortcuts, matchesShortcut, buildShortcutModal } from './shortcutManager'
+import { initTheme } from './themeManager'
+import { initShortcuts, getShortcuts, matchesShortcut } from './shortcutManager'
 import { FindReplaceController } from './findReplace'
-import { buildSettingsModal } from './settingsManager'
+import { buildSettingsModal, type SettingsPage } from './settingsManager'
 import { createFolderSidebar } from './folderSidebar'
+import { createGloriaSyntax } from './gloriaSyntax'
+import { createFileIcon, defaultFileIcon, fileIconForPath } from './fileIcons'
+import { initScrollbarVisibility } from './scrollbarVisibility'
+import { initEditorCommands } from './editorCommands'
 
 declare global {
   interface Window {
@@ -30,13 +34,22 @@ const reader = document.querySelector<HTMLElement>('#reader')!
 const gutter = document.querySelector<HTMLElement>('#gutter')!
 const editorWrap = document.querySelector<HTMLElement>('#editor-wrap')!
 const openFolderButton = document.querySelector<HTMLButtonElement>('#open-folder')!
-const folderSidebar = createFolderSidebar(api.listFolder, pathKey, (path) => {
-  if (!busy) void api.openPaths([path]).then(openResults, error)
+const commandButton = document.querySelector<HTMLButtonElement>('#command-trigger')!
+const settingsButton = document.querySelector<HTMLButtonElement>('#settings-btn')!
+const folderSidebar = createFolderSidebar(api.listFolder, pathKey, openSidebarFile, () => {
+  closeFolder()
+  if (openFolderButton.getClientRects().length) openFolderButton.focus()
+  else commandButton.focus()
 })
+const syntax = createGloriaSyntax(editor)
 
 let readMode = false
 let session: Session = { version: 1, buffers: [] }
-let active: Draft
+const emptyFolder: Draft = { id: '', text: '', cursor: 0, createdAt: 0, updatedAt: 0 }
+let active = emptyFolder
+let displayed: Draft | undefined
+let workspace: { path: string; tabs: Set<Draft>; previousTab: Draft; request: number } | undefined
+const readerPositions = new WeakMap<Draft, number>()
 let loaded = false
 let busy = false
 let timer: ReturnType<typeof setTimeout>
@@ -57,6 +70,11 @@ const DEFAULT_EOL: Eol = /Windows/i.test(navigator.userAgent) ? 'crlf' : 'lf'
 // Initialize subsystems
 initTheme()
 initShortcuts()
+initScrollbarVisibility()
+initEditorCommands(commandButton)
+status.onpointerenter = () => {
+  status.title = status.scrollWidth > status.clientWidth ? status.textContent ?? '' : ''
+}
 
 type Edit = { start: number; removed: string; inserted: string; cursor: number }
 const histories = new WeakMap<Draft, { undo: Edit[]; redo: Edit[] }>()
@@ -71,6 +89,13 @@ function recordEdit(before: string, after: string): void {
   while (start < before.length && start < after.length && before[start] === after[start]) start++
   let endA = before.length, endB = after.length
   while (endA > start && endB > start && before[endA - 1] === after[endB - 1]) { endA--; endB-- }
+  // Repeated text can admit several equivalent edits. Prefer the one at the caret.
+  const caret = Math.min(active.cursor, editor.selectionStart)
+  while (start > caret && before[endA - 1] === after[endB - 1]) {
+    start--
+    endA--
+    endB--
+  }
   const h = history(active)
   h.undo.push({ start, removed: before.slice(start, endA), inserted: after.slice(start, endB), cursor: active.cursor })
   h.redo = []
@@ -81,7 +106,7 @@ function recordEdit(before: string, after: string): void {
   }
 }
 function undoEdit(redo = false): void {
-  if (busy || !loaded || readMode) return
+  if (busy || !loaded || active === emptyFolder || readMode) return
   capture()
   const h = history(active)
   const edit = (redo ? h.redo : h.undo).pop()
@@ -92,9 +117,10 @@ function undoEdit(redo = false): void {
   active.text = editor.value
   active.cursor = redo ? edit.start + insert.length : edit.cursor
   editor.setSelectionRange(active.cursor, active.cursor)
+  centerEditorOn(edit.start)
   ;(redo ? h.undo : h.redo).push(edit)
-  active.updatedAt = Date.now()
-  syncDirtyMarks(); metrics(); schedule(); findController.search(false)
+  reportEdit()
+  findController.search(false)
 }
 editor.addEventListener('beforeinput', (event) => {
   if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
@@ -103,10 +129,15 @@ editor.addEventListener('beforeinput', (event) => {
 })
 
 function capture(): void {
-  if (loaded && active) {
+  if (loaded && active !== emptyFolder && active === displayed) {
     recordEdit(active.text, editor.value)
     active.text = editor.value
     active.cursor = editor.selectionStart
+    if (readMode) readerPositions.set(active, readerWrap.scrollTop)
+    else {
+      active.scrollTop = editor.scrollTop
+      active.scrollLeft = editor.scrollLeft
+    }
   }
 }
 
@@ -121,55 +152,108 @@ function updateReader(): void {
 }
 
 function setReadMode(enabled: boolean): void {
+  capture()
   readMode = enabled
-  readModeBtn.classList.toggle('active', readMode)
   readModeBtn.setAttribute('aria-pressed', String(readMode))
   readModeBtn.title = readMode ? 'Exit Read Mode (Ctrl+E)' : 'Toggle Read Mode (Ctrl+E)'
 
   if (readMode) {
-    capture()
     updateReader()
     gutter.style.display = 'none'
     editorWrap.style.display = 'none'
     readerWrap.style.display = 'block'
+    readerWrap.scrollTop = readerPositions.get(active) ?? 0
     readerWrap.focus()
   } else {
     readerWrap.style.display = 'none'
     gutter.style.display = ''
     editorWrap.style.display = ''
-    editor.focus()
+    if (!modalContainer.childElementCount) editor.focus({ preventScroll: true })
+    restoreEditorPosition()
   }
 }
 
 function toggleReadMode(): void {
+  if (active === emptyFolder) return
   setReadMode(!readMode)
+}
+
+function restoreEditorPosition(): void {
+  editor.scrollTop = active.scrollTop ?? 0
+  editor.scrollLeft = active.scrollLeft ?? 0
+  findController.syncScroll()
+  syntax.syncScroll()
+  metrics()
 }
 
 let metricsFrame = 0
 let metricsText = ''
 let lineStarts = [0]
+
+function editorLineAt(text: string, offset: number): number {
+  if (text !== metricsText) {
+    metricsText = text
+    lineStarts = [0]
+    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) lineStarts.push(i + 1)
+  }
+  let first = 0
+  let last = lineStarts.length - 1
+  while (first < last) {
+    const middle = (first + last + 1) >> 1
+    if (lineStarts[middle] <= offset) first = middle
+    else last = middle - 1
+  }
+  return first
+}
+
+function centerEditorOn(offset: number): void {
+  const text = editor.value
+  const line = editorLineAt(text, offset)
+  const styles = getComputedStyle(editor)
+  const lineHeight = parseFloat(styles.lineHeight) || 20
+  editor.scrollTop = parseFloat(styles.paddingTop) + (line + 0.5) * lineHeight - editor.clientHeight / 2
+  if (editor.scrollWidth <= editor.clientWidth) return
+
+  const start = lineStarts[line]
+  const end = line + 1 < lineStarts.length ? lineStarts[line + 1] - 1 : text.length
+  const measure = document.createElement('span')
+  measure.className = 'editor-line-measure'
+  const lineText = document.createTextNode(text.slice(start, end))
+  measure.append(lineText)
+  document.body.append(measure)
+  // Measure the caret in the editor's font, including proportional glyphs and tabs.
+  const caret = document.createRange()
+  caret.setStart(lineText, offset - start)
+  caret.collapse(true)
+  const column = caret.getBoundingClientRect().left - measure.getBoundingClientRect().left
+  measure.remove()
+  editor.scrollLeft = parseFloat(styles.paddingLeft) + column - editor.clientWidth / 2
+}
+
 function metrics(): void {
   if (metricsFrame) return
   metricsFrame = requestAnimationFrame(() => {
     metricsFrame = 0
     const text = editor.value
-    if (text !== metricsText) {
-      metricsText = text
-      lineStarts = [0]
-      for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) lineStarts.push(i + 1)
-    }
-    let lo = 0, hi = lineStarts.length - 1
-    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (lineStarts[mid] <= editor.selectionStart) lo = mid; else hi = mid - 1 }
+    const cursorLine = editorLineAt(text, editor.selectionStart)
     const height = parseFloat(getComputedStyle(editor).lineHeight) || 20
     const first = Math.max(0, Math.floor(editor.scrollTop / height) - 2)
     const last = Math.min(lineStarts.length, first + Math.ceil(editor.clientHeight / height) + 5)
     const lines = document.querySelector<HTMLElement>('#lines')!
     lines.style.paddingTop = `${3 + first * height}px`
     lines.style.paddingBottom = `${3 + (lineStarts.length - last) * height}px`
-    lines.textContent = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i + 1).join('\n')
+    const numbers = Array.from({ length: Math.max(0, last - first) }, (_, i) => {
+      const line = first + i
+      if (line !== cursorLine) return document.createTextNode(String(line + 1))
+      const current = document.createElement('span')
+      current.className = 'line-current'
+      current.textContent = String(line + 1)
+      return current
+    })
+    lines.replaceChildren(...numbers.flatMap((number, i) => i ? ['\n', number] : [number]))
     gutter.scrollTop = editor.scrollTop
     document.querySelector('#metrics')!.textContent = `length: ${text.length}   lines: ${lineStarts.length}`
-    document.querySelector('#position')!.textContent = `Ln: ${lo + 1}   Col: ${editor.selectionStart - lineStarts[lo] + 1}   Sel: ${editor.selectionEnd - editor.selectionStart}`
+    document.querySelector('#position')!.textContent = `Ln: ${cursorLine + 1}   Col: ${editor.selectionStart - lineStarts[cursorLine] + 1}   Sel: ${editor.selectionEnd - editor.selectionStart}`
   })
 }
 new ResizeObserver(metrics).observe(editor)
@@ -179,9 +263,7 @@ const findController = new FindReplaceController(
   editor,
   () => {
     capture()
-    if (active) active.updatedAt = Date.now()
-    metrics()
-    schedule()
+    reportEdit()
   }
 )
 
@@ -196,6 +278,49 @@ function pathKey(path: string): string {
 
 function samePath(a: string, b: string): boolean {
   return pathKey(a) === pathKey(b)
+}
+
+function visibleDrafts(): Draft[] {
+  const scoped = workspace?.tabs
+  return scoped ? session.buffers.filter((draft) => scoped.has(draft)) : session.buffers
+}
+
+function inFolder(path: string, folder: string): boolean {
+  return pathKey(path).startsWith(pathKey(folder).replace(/\/+$/, '') + '/')
+}
+
+function showFolder(path: string): void {
+  if (readMode) setReadMode(false)
+  capture()
+  workspace = { path, tabs: new Set(), previousTab: workspace?.previousTab ?? active, request: 0 }
+  active = emptyFolder
+  folderSidebar.show(path)
+  render()
+  void persist().catch(error)
+}
+
+function closeFolder(): void {
+  if (!workspace) return
+  capture()
+  const previous = workspace.previousTab
+  workspace = undefined
+  folderSidebar.hide()
+  if (active === emptyFolder) active = session.buffers.includes(previous) ? previous : session.buffers.at(-1) ?? emptyFolder
+  if (active === emptyFolder) add()
+  else render()
+  void persist().catch(error)
+}
+
+async function openSidebarFile(path: string): Promise<void> {
+  const current = workspace
+  if (!current || busy) return
+  const request = ++current.request
+  try {
+    const results = await api.openPaths([path])
+    if (workspace === current && current.request === request && !busy) openResults(results)
+  } catch (e) {
+    if (workspace === current && current.request === request) error(e)
+  }
 }
 
 function findByPath(filePath: string): Draft | undefined {
@@ -230,22 +355,35 @@ function draftFromDocument(doc: FileDocument): Draft {
  */
 let shownDirty: boolean | null = null
 
-function syncDirtyMarks(): void {
-  const dirty = isDirty(active)
+function syncDirtyMarks(dirty: boolean): void {
   if (dirty === shownDirty) return
   shownDirty = dirty
 
-  const index = session.buffers.indexOf(active)
-  const icon = tabs.children[index]?.querySelector('.tab-icon')
-  if (icon) {
-    icon.className = dirty ? 'tab-icon dirty' : 'tab-icon'
-    icon.textContent = dirty ? '●' : active.filePath ? '▤' : '✎'
-  }
+  const index = visibleDrafts().indexOf(active)
+  const tab = tabs.children[index] as HTMLElement | undefined
+  if (tab) tab.dataset.dirty = String(dirty)
 
   const mark = dirty ? '*' : ''
   const label = draftTitle(active, index)
   document.title = `${mark}${label}${TITLE_SUFFIX}`
   document.querySelector('#title')!.textContent = `${mark}${active.filePath ?? label}${TITLE_SUFFIX}`
+}
+
+function showDocumentStatus(dirty = isDirty(active)): void {
+  const message = active === emptyFolder ? 'Select a file from the folder'
+    : !active.filePath ? 'Unsaved draft'
+    : dirty ? 'Modified — unsaved' : 'No changes'
+  if (status.textContent !== message) status.textContent = message
+}
+
+function reportEdit(): void {
+  active.updatedAt = Date.now()
+  const dirty = isDirty(active)
+  syncDirtyMarks(dirty)
+  showDocumentStatus(dirty)
+  metrics()
+  schedule()
+  syntax.update(active.filePath)
 }
 
 /** The status bar's account of the active buffer's file. */
@@ -258,8 +396,9 @@ function syncFileStatus(): void {
 }
 
 function render(): void {
+  const visible = visibleDrafts()
   tabs.replaceChildren(
-    ...session.buffers.map((draft, i) => {
+    ...visible.map((draft, i) => {
       const name = draftTitle(draft, i)
       const dirty = isDirty(draft)
 
@@ -267,13 +406,14 @@ function render(): void {
       tab.className = 'tab'
       tab.role = 'tab'
       tab.setAttribute('aria-selected', String(draft === active))
+      tab.dataset.dirty = String(dirty)
       // The full path, because a tab strip of `index.ts` tabs is otherwise a
       // guessing game about which project each one came from.
       tab.title = draft.filePath ?? 'Unsaved note'
 
       const icon = document.createElement('span')
-      icon.className = dirty ? 'tab-icon dirty' : 'tab-icon'
-      icon.textContent = dirty ? '●' : draft.filePath ? '▤' : '✎'
+      icon.className = 'tab-icon'
+      icon.append(createFileIcon(draft.filePath ? fileIconForPath(draft.filePath) : defaultFileIcon))
 
       const title = document.createElement('span')
       title.className = 'tab-title'
@@ -296,9 +436,8 @@ function render(): void {
         active = draft
         active.updatedAt = Date.now()
         render()
-        if (readMode) updateReader()
         void persist().catch(error)
-        if (!readMode) editor.focus()
+        if (!readMode) editor.focus({ preventScroll: true })
       }
 
       tab.append(icon, title, closeBtn)
@@ -306,22 +445,40 @@ function render(): void {
     })
   )
 
-  // Each draft owns its undo history. A tab swap must never be an edit.
-  if (editor.value !== active.text) editor.value = active.text
-  editor.setSelectionRange(active.cursor, active.cursor)
+  const switched = displayed !== active
+  const textChanged = editor.value !== active.text
+  displayed = active
+  editor.disabled = active === emptyFolder
+  gutter.hidden = editor.disabled
+  for (const id of ['read-mode-btn', 'save', 'save-as', 'find-btn', 'undo', 'redo']) {
+    document.querySelector<HTMLButtonElement>('#' + id)!.disabled = editor.disabled
+  }
+  if (editor.disabled) findController.close()
+  if (textChanged) editor.value = active.text
+  if (switched || textChanged) {
+    editor.setSelectionRange(active.cursor, active.cursor)
+    if (!readMode) restoreEditorPosition()
+  }
 
   shownDirty = isDirty(active)
   const mark = shownDirty ? '*' : ''
-  const label = draftTitle(active, session.buffers.indexOf(active))
+  const label = active === emptyFolder && workspace
+    ? baseName(workspace.path.replace(/[\\/]+$/, '')) || workspace.path
+    : draftTitle(active, visible.indexOf(active))
   document.title = `${mark}${label}${TITLE_SUFFIX}`
   // The title bar gets the whole path when there is one; the tab already
   // carries the short name, so repeating it there would say nothing new.
   document.querySelector('#title')!.textContent = `${mark}${active.filePath ?? label}${TITLE_SUFFIX}`
+  showDocumentStatus(shownDirty)
   syncFileStatus()
   folderSidebar.select(active.filePath ?? null)
   metrics()
-  if (findController) findController.search(false)
-  if (readMode) updateReader()
+  findController.search(false)
+  syntax.update(active.filePath)
+  if (readMode) {
+    updateReader()
+    if (switched) readerWrap.scrollTop = readerPositions.get(active) ?? 0
+  }
 }
 
 function add(): void {
@@ -338,6 +495,7 @@ function add(): void {
     bom: false
   }
   session.buffers.push(active)
+  workspace?.tabs.add(active)
   render()
 }
 
@@ -353,14 +511,22 @@ function add(): void {
  * beside the file the user actually asked for, and a file that could not be
  * read says so instead of opening an empty tab.
  */
-function openResults(results: FileOpenResult[]): void {
+function openResults(results: FileOpenResult[], restrictToFolder = false): void {
   if (!results.length) return
   capture()
+  if (workspace && !restrictToFolder) {
+    const folder = workspace.path
+    if (results.some((result) => result.ok && !inFolder(result.doc.path, folder))) {
+      workspace = undefined
+      folderSidebar.hide()
+    }
+  }
 
   const failures: string[] = []
   let opened = 0
 
   for (const result of results) {
+    if (workspace && !inFolder(result.ok ? result.doc.path : result.path, workspace.path)) continue
     if (!result.ok) {
       failures.push(`${baseName(result.path)} — ${result.error}`)
       continue
@@ -371,35 +537,42 @@ function openResults(results: FileOpenResult[]): void {
       // Its contents are deliberately left alone. Re-opening a file with
       // unsaved edits in it must not be a way to lose them.
       if (!isDirty(existing)) {
+        if (existing.text !== result.doc.text) histories.delete(existing)
         Object.assign(existing, { text: result.doc.text, savedText: result.doc.text, eol: result.doc.eol, encoding: result.doc.encoding, bom: result.doc.bom })
         existing.cursor = Math.min(existing.cursor, existing.text.length)
-        histories.delete(existing)
       } else if (existing.savedText !== result.doc.text) {
         failures.push(`${baseName(result.doc.path)} changed on disk. Your edits are kept; use Save As to save a copy.`)
       }
       active = existing
+      active.updatedAt = Date.now()
+      workspace?.tabs.add(active)
       opened++
       continue
     }
 
-    const only = session.buffers.length === 1 ? session.buffers[0] : null
-    if (only && !only.filePath && only.text === '') session.buffers = []
+    const visible = visibleDrafts()
+    const only = visible.length === 1 ? visible[0] : null
+    if (only && !only.filePath && only.text === '') {
+      session.buffers = session.buffers.filter((draft) => draft !== only)
+      workspace?.tabs.delete(only)
+    }
 
     active = draftFromDocument(result.doc)
     session.buffers.push(active)
+    workspace?.tabs.add(active)
     opened++
   }
 
   // Every failure at once would leave nothing to show, and the tab strip is
   // never allowed to be empty.
-  if (!session.buffers.length) add()
+  if (!session.buffers.length && !workspace) add()
   else render()
 
   void persist().catch(error)
-  editor.focus()
+  if (!readMode && !modalContainer.childElementCount) editor.focus({ preventScroll: true })
 
   if (failures.length) status.textContent = failures.join('   •   ')
-  else if (opened) status.textContent = active.filePath ? `Opened ${active.filePath}` : 'Opened'
+  else if (opened && active.filePath && !isDirty(active)) status.textContent = `Opened ${active.filePath}`
 }
 
 async function openFromDialog(): Promise<void> {
@@ -429,15 +602,15 @@ function persist(): Promise<void> {
   clearTimeout(timer)
   if (!loaded) return Promise.reject(new Error('Draft cache could not be restored.'))
   capture()
-  const order = session.buffers.map((draft) => draft.id)
-  const changed = session.buffers.filter((draft) => {
-    const previous = persistedDrafts.get(draft.id)
-    return !previous || Object.keys(draft).some((key) => draft[key as keyof Draft] !== previous[key as keyof Draft])
-  }).map((draft) => ({ ...draft }))
-  const snapshot: Session | null = api.persistChanges ? null : { version: 1, buffers: session.buffers.map((draft) => ({ ...draft })) }
+  const snapshot: Session = { version: 1, buffers: session.buffers.map((draft) => ({ ...draft })) }
   writes = writes.catch(() => {}).then(async () => {
+    const order = snapshot.buffers.map((draft) => draft.id)
+    const changed = snapshot.buffers.filter((draft) => {
+      const previous = persistedDrafts.get(draft.id)
+      return !previous || Object.keys(draft).some((key) => draft[key as keyof Draft] !== previous[key as keyof Draft])
+    })
     if (api.persistChanges) await api.persistChanges(changed, order)
-    else await api.persist(snapshot!)
+    else await api.persist(snapshot)
     for (const draft of changed) persistedDrafts.set(draft.id, draft)
     for (const id of persistedDrafts.keys()) if (!order.includes(id)) persistedDrafts.delete(id)
   })
@@ -447,14 +620,8 @@ function persist(): Promise<void> {
 function schedule(): void {
   clearTimeout(timer)
   timer = setTimeout(() => {
-    void persist().then(() => {
-      status.textContent = isDirty(active) ? modifiedLabel() : 'Saved'
-    }, error)
+    void persist().catch(error)
   }, 2500)
-}
-
-function modifiedLabel(): string {
-  return active?.filePath ? 'Modified — unsaved' : 'Unsaved draft'
 }
 
 function newDraft(): void {
@@ -462,7 +629,6 @@ function newDraft(): void {
   if (readMode) setReadMode(false)
   capture()
   add()
-  status.textContent = 'Unsaved draft'
   void persist().catch(error)
   editor.focus()
 }
@@ -498,6 +664,10 @@ async function runSave(call: () => Promise<FileSaveResult>, target: Draft): Prom
       target.filePath = result.path
       target.savedText = written
       target.updatedAt = Date.now()
+      if (workspace && !inFolder(result.path, workspace.path)) {
+        workspace = undefined
+        folderSidebar.hide()
+      }
       render()
       await persist()
       status.textContent = `Saved ${result.path}`
@@ -514,7 +684,7 @@ async function runSave(call: () => Promise<FileSaveResult>, target: Draft): Prom
 
 /** Ctrl+S: straight to disk once the buffer has a file; otherwise Save As. */
 async function save(): Promise<void> {
-  if (!loaded || busy) return
+  if (!loaded || busy || active === emptyFolder) return
   capture()
   const target = active
   if (!target.filePath) {
@@ -522,7 +692,7 @@ async function save(): Promise<void> {
     return
   }
   if (!isDirty(target)) {
-    status.textContent = `No changes — ${target.filePath}`
+    showDocumentStatus(false)
     return
   }
   await runSave(() => api.saveFile(structuredClone(target)), target)
@@ -530,7 +700,7 @@ async function save(): Promise<void> {
 
 /** Ctrl+Shift+S: always ask, for a copy or a rename. */
 async function saveAs(): Promise<void> {
-  if (!loaded || busy) return
+  if (!loaded || busy || active === emptyFolder) return
   capture()
   const target = active
   await runSave(() => api.saveAs(structuredClone(target)), target)
@@ -539,7 +709,7 @@ async function saveAs(): Promise<void> {
 /* -------------------------------------------------------------- closing */
 
 function closeDraft(draftToClose: Draft): void {
-  if (busy) return
+  if (busy || !loaded || draftToClose === emptyFolder) return
   capture()
 
   if (isDirty(draftToClose)) {
@@ -552,20 +722,22 @@ function closeDraft(draftToClose: Draft): void {
 
 function executeCloseDraft(draftToClose: Draft): void {
   const wasActive = draftToClose === active
-  const oldIndex = session.buffers.indexOf(draftToClose)
+  const oldIndex = visibleDrafts().indexOf(draftToClose)
   session.buffers = session.buffers.filter((d) => d !== draftToClose)
+  workspace?.tabs.delete(draftToClose)
+  const remaining = visibleDrafts()
 
-  if (session.buffers.length === 0) {
+  if (remaining.length === 0 && !workspace) {
     add()
-  } else if (wasActive) {
-    const nextIndex = Math.min(oldIndex, session.buffers.length - 1)
-    active = session.buffers[nextIndex]
-    render()
   } else {
+    if (wasActive) {
+      if (!remaining.length && readMode) setReadMode(false)
+      active = remaining[Math.min(oldIndex, remaining.length - 1)] ?? emptyFolder
+    }
     render()
   }
   void persist().catch(error)
-  editor.focus()
+  if (!readMode) editor.focus({ preventScroll: true })
 }
 
 function showCloseWarning(draftToClose: Draft): void {
@@ -632,19 +804,20 @@ function showCloseWarning(draftToClose: Draft): void {
 }
 
 function cycleTab(delta: number): void {
-  if (session.buffers.length <= 1) return
+  const visible = visibleDrafts()
+  if (busy || visible.length <= 1) return
   capture()
-  const idx = session.buffers.indexOf(active)
-  const nextIdx = (idx + delta + session.buffers.length) % session.buffers.length
-  active = session.buffers[nextIdx]
+  const idx = visible.indexOf(active)
+  const nextIdx = (idx + delta + visible.length) % visible.length
+  active = visible[nextIdx]
   active.updatedAt = Date.now()
   render()
   void persist().catch(error)
-  editor.focus()
+  if (!readMode) editor.focus({ preventScroll: true })
 }
 
 function duplicateCurrentLine(): void {
-  if (busy || !loaded) return
+  if (busy || !loaded || active === emptyFolder || readMode) return
   const text = editor.value
   const selStart = editor.selectionStart
   const selEnd = editor.selectionEnd
@@ -669,10 +842,7 @@ function duplicateCurrentLine(): void {
   editor.setSelectionRange(newCursor, newCursor)
 
   capture()
-  active.updatedAt = Date.now()
-  metrics()
-  status.textContent = modifiedLabel()
-  schedule()
+  reportEdit()
   findController.search(false)
 }
 
@@ -680,9 +850,11 @@ function duplicateCurrentLine(): void {
 document.querySelector<HTMLButtonElement>('#new')!.onclick = newDraft
 document.querySelector<HTMLButtonElement>('#open')!.onclick = () => { void openFromDialog() }
 openFolderButton.onclick = async () => {
+  if (!loaded || busy) return
   try {
     const folder = await api.chooseFolder()
-    if (folder) folderSidebar.show(folder)
+    await saving
+    if (folder) showFolder(folder)
   } catch (e) {
     error(e)
   }
@@ -700,18 +872,30 @@ document.querySelector<HTMLButtonElement>('#redo')!.onclick = () => {
 document.querySelector<HTMLButtonElement>('#find-btn')!.onclick = () => {
   findController.toggle(false)
 }
-document.querySelector<HTMLButtonElement>('#theme-btn')!.onclick = () => {
-  const modal = buildThemeEditorModal()
-  modalContainer.replaceChildren(modal)
+let settingsView: ReturnType<typeof buildSettingsModal> | undefined
+
+function showSettings(page: SettingsPage = 'theme'): void {
+  if (!settingsView) {
+    settingsView = buildSettingsModal(page, () => {
+      settingsView = undefined
+      settingsButton.focus()
+    }, (message) => { status.textContent = message })
+    modalContainer.replaceChildren(settingsView.modal)
+  }
+  settingsView.select(page)
 }
-document.querySelector<HTMLButtonElement>('#shortcuts-btn')!.onclick = () => {
-  const modal = buildShortcutModal()
-  modalContainer.replaceChildren(modal)
-}
-document.querySelector<HTMLButtonElement>('#settings-btn')!.onclick = () => {
-  const modal = buildSettingsModal((msg) => { status.textContent = msg })
-  modalContainer.replaceChildren(modal)
-}
+
+settingsButton.onclick = () => showSettings()
+document.querySelector<HTMLButtonElement>('#window-minimize')!.onclick = () => api.minimize()
+document.querySelector<HTMLButtonElement>('#window-close')!.onclick = () => api.close()
+const maximizeButton = document.querySelector<HTMLButtonElement>('#window-maximize')!
+maximizeButton.onclick = () => api.toggleMaximize()
+api.onWindowMaximized((maximized) => {
+  maximizeButton.dataset.maximized = String(maximized)
+  const label = maximized ? 'Restore' : 'Maximize'
+  maximizeButton.title = label
+  maximizeButton.setAttribute('aria-label', label)
+})
 readModeBtn.onclick = toggleReadMode
 
 reader.addEventListener('click', (e: MouseEvent) => {
@@ -741,8 +925,8 @@ tabs.addEventListener('dblclick', (e: MouseEvent) => {
   }
 
   const tabIndex = Array.from(tabs.querySelectorAll('.tab')).indexOf(tabEl)
-  if (tabIndex >= 0 && session.buffers[tabIndex]) {
-    const draft = session.buffers[tabIndex]
+  const draft = visibleDrafts()[tabIndex]
+  if (draft) {
     if (!draft.filePath && draft.text.trim().length === 0) {
       if (busy) return
       capture()
@@ -784,14 +968,16 @@ api.onNew?.(() => {
   void persist().catch(error)
 })
 
+function openLaunchTargets({ files, folder }: LaunchTargets): void {
+  if (folder) showFolder(folder)
+  if (files.length) openResults(files, !!folder)
+}
+
 function drainLaunches(): void {
   launchQueue = launchQueue.then(async () => {
-    const { files, folder } = await api.takePendingLaunches()
-    if (folder) folderSidebar.show(folder)
-    if (files.length) {
-      await saving
-      openResults(files)
-    }
+    const targets = await api.takePendingLaunches()
+    await saving
+    openLaunchTargets(targets)
   }).catch(error)
 }
 
@@ -802,13 +988,7 @@ api.onLaunchQueued(() => {
 // Editor input listeners
 editor.oninput = () => {
   capture()
-  active.updatedAt = Date.now()
-  metrics()
-  status.textContent = modifiedLabel()
-  // The tab's dot and the title's asterisk are the only things a keystroke can
-  // change, and only on the first one after a save.
-  syncDirtyMarks()
-  schedule()
+  reportEdit()
   findController.search(false)
 }
 editor.onselect = () => {
@@ -828,10 +1008,15 @@ editor.onscroll = () => {
   metrics()
   document.querySelector('#gutter')!.scrollTop = editor.scrollTop
   findController.syncScroll()
+  syntax.syncScroll()
 }
+document.addEventListener('notula-theme-change', () => {
+  syntax.update(active.filePath)
+  metrics()
+})
 
 api.onFlush(async (token) => {
-  const slow = setTimeout(() => { status.textContent = 'Saving…' }, 300)
+  const slow = setTimeout(() => { status.textContent = 'Saving session…' }, 300)
   try {
     await saving
     editor.readOnly = true
@@ -852,17 +1037,25 @@ window.onblur = () => {
 
 // Global keydown with customizable shortcuts
 document.onkeydown = (event) => {
+  const shortcuts = getShortcuts()
   // If a modal is open, let Esc close it
-  const openModal = document.querySelector('.modal-backdrop')
+  const openModal = document.querySelector<HTMLElement>('.modal-backdrop')
   if (openModal) {
     if (event.key === 'Escape') {
-      openModal.remove()
+      if (openModal.oncancel) openModal.dispatchEvent(new Event('cancel'))
+      else openModal.remove()
       event.preventDefault()
+    } else if (openModal.id === 'settings-modal') {
+      if (matchesShortcut(event, shortcuts.openTheme)) {
+        event.preventDefault()
+        showSettings('theme')
+      } else if (matchesShortcut(event, shortcuts.openShortcuts)) {
+        event.preventDefault()
+        showSettings('shortcuts')
+      }
     }
     return
   }
-
-  const shortcuts = getShortcuts()
 
   if (matchesShortcut(event, shortcuts.newDraft)) {
     event.preventDefault()
@@ -886,12 +1079,12 @@ document.onkeydown = (event) => {
   }
   if (matchesShortcut(event, shortcuts.find)) {
     event.preventDefault()
-    findController.toggle(false)
+    if (active !== emptyFolder) findController.toggle(false)
     return
   }
   if (matchesShortcut(event, shortcuts.replace)) {
     event.preventDefault()
-    findController.toggle(true)
+    if (active !== emptyFolder) findController.toggle(true)
     return
   }
   if (matchesShortcut(event, shortcuts.closeTab)) {
@@ -941,14 +1134,12 @@ document.onkeydown = (event) => {
   }
   if (matchesShortcut(event, shortcuts.openTheme)) {
     event.preventDefault()
-    const modal = buildThemeEditorModal()
-    modalContainer.replaceChildren(modal)
+    showSettings('theme')
     return
   }
   if (matchesShortcut(event, shortcuts.openShortcuts)) {
     event.preventDefault()
-    const modal = buildShortcutModal()
-    modalContainer.replaceChildren(modal)
+    showSettings('shortcuts')
     return
   }
   if (matchesShortcut(event, shortcuts.toggleReadMode)) {
@@ -958,10 +1149,12 @@ document.onkeydown = (event) => {
   }
 }
 
-// Initial restore, then whatever the OS asked us to open on the way in.
+// A folder launch keeps cached drafts available until the user opens them or exits the folder.
 void api.load().then(async (restored) => {
   session = restored
-  const files = session.buffers.filter((draft) => draft.filePath)
+  for (const draft of session.buffers) persistedDrafts.set(draft.id, { ...draft })
+  const targets = await api.takePendingLaunches()
+  const files = targets.folder ? [] : session.buffers.filter((draft) => draft.filePath)
   const refreshed = await api.openPaths(files.map((draft) => draft.filePath!))
   const warnings: string[] = []
   for (let i = 0; i < files.length; i++) {
@@ -974,13 +1167,16 @@ void api.load().then(async (restored) => {
     }
   }
   session.buffers.sort((a, b) => a.updatedAt - b.updatedAt)
-  active = session.buffers[session.buffers.length - 1]
-  if (!active) add(); else render()
   loaded = true
   openFolderButton.disabled = false
-  editor.disabled = false
-  editor.focus()
-  status.textContent = warnings.length ? warnings.join(' ') : isDirty(active) ? modifiedLabel() : 'Ready'
+  active = session.buffers.at(-1) ?? emptyFolder
+  if (!targets.folder) {
+    if (active === emptyFolder) add()
+    else render()
+    if (!modalContainer.childElementCount) editor.focus({ preventScroll: true })
+    if (warnings.length) status.textContent = warnings.join(' ')
+  }
 
+  openLaunchTargets(targets)
   drainLaunches()
-}, error)
+}).catch(error)

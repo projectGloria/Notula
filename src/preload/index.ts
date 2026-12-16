@@ -8,6 +8,11 @@ const api: QuickApi = {
   saveFile: (draft) => ipcRenderer.invoke('qn:saveFile', draft),
   saveAs: (draft) => ipcRenderer.invoke('qn:saveAs', draft),
   close: () => ipcRenderer.send('qn:close'),
+  minimize: () => ipcRenderer.send('qn:minimize'),
+  toggleMaximize: () => ipcRenderer.send('qn:toggleMaximize'),
+  onWindowMaximized: (callback) => {
+    ipcRenderer.on('qn:windowMaximized', (_event, maximized: boolean) => callback(maximized))
+  },
   onFlush: (callback) => { ipcRenderer.on('qn:flush', (_e, token) => callback(token)) },
   flushed: (token, error) => ipcRenderer.send('qn:flushed', token, error),
   openDialog: () => ipcRenderer.invoke('qn:openDialog'),

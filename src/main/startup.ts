@@ -103,7 +103,7 @@ export function startQuickNote(): void {
     win = new BrowserWindow({
       title: APP_NAME, width: 900, height: 570, minWidth: 360, minHeight: 260,
       icon: iconPath,
-      backgroundColor: '#101010', titleBarStyle: 'hidden', titleBarOverlay: { color: '#101010', symbolColor: '#dddddd', height: 30 }, show: true,
+      backgroundColor: '#101010', frame: false, show: true,
       webPreferences: { preload: path.join(__dirname, '../preload/index.js'),
         sandbox: true, contextIsolation: true, nodeIntegration: false }
     })
@@ -122,6 +122,12 @@ export function startQuickNote(): void {
     }
 
     const target = win
+    const sendMaximized = (): void => {
+      target.webContents.send('qn:windowMaximized', target.isMaximized())
+    }
+    target.on('maximize', sendMaximized)
+    target.on('unmaximize', sendMaximized)
+    target.webContents.on('did-finish-load', sendMaximized)
     target.webContents.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
       return { action: 'deny' }
@@ -324,6 +330,12 @@ export function startQuickNote(): void {
       return createQuickNoteDesktopShortcut()
     })
     ipcMain.on('qn:close', (event) => { if (trusted(event)) void closeWindow() })
+    ipcMain.on('qn:minimize', (event) => { if (trusted(event)) win?.minimize() })
+    ipcMain.on('qn:toggleMaximize', (event) => {
+      if (!trusted(event) || !win) return
+      if (win.isMaximized()) win.unmaximize()
+      else win.maximize()
+    })
     ipcMain.on('qn:flushed', (event, id, error) => {
       if (!trusted(event) || !pending || pending.token !== id) return
       if (error) pending.reject(new Error(String(error)))

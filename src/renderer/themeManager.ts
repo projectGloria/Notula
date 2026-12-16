@@ -4,7 +4,8 @@ import {
   type ThemeConfig,
   PRESET_THEMES,
   DEFAULT_TYPOGRAPHY,
-  DEFAULT_THEME_CONFIG
+  DEFAULT_THEME_CONFIG,
+  GLORIA_PRESETS
 } from '../shared/quicknoteTheme'
 
 export {
@@ -60,6 +61,18 @@ export function applyTheme(config: ThemeConfig): void {
   const isLight = config.name === 'light' || config.colors.paper.toLowerCase() === '#ffffff'
   root.dataset.theme = isLight ? 'light' : 'dark'
   root.style.colorScheme = isLight ? 'light' : 'dark'
+  const gloriaPreset = config.gloriaPreset ?? config.name
+  const gloria = GLORIA_PRESETS.get(gloriaPreset)
+  if (gloria) {
+    root.dataset.gloriaPreset = gloriaPreset
+    root.style.setProperty('--gloria-sidebar', gloria.colors['sideBar.background'])
+    root.style.setProperty('--gloria-status', gloria.colors['statusBar.background'])
+    root.style.setProperty('--gloria-list-hover', gloria.colors['list.hoverBackground'])
+    root.style.setProperty('--gloria-list-selection', gloria.colors['list.activeSelectionBackground'])
+    root.style.setProperty('--gloria-line-active', gloria.colors['editorLineNumber.activeForeground'])
+  } else {
+    delete root.dataset.gloriaPreset
+  }
 
   root.style.setProperty('--paper', colors.paper)
   root.style.setProperty('--ink', colors.ink)
@@ -83,6 +96,7 @@ export function applyTheme(config: ThemeConfig): void {
   root.style.setProperty('--tab-size', String(typography.tabSize))
   root.style.setProperty('--ui-font', typography.uiFont)
   root.style.setProperty('--ui-size', typography.uiSize + 'px')
+  document.dispatchEvent(new Event('notula-theme-change'))
 }
 
 export function getThemeConfig(): ThemeConfig {
@@ -107,6 +121,7 @@ export function initTheme(): void {
         const parsed = JSON.parse(raw) as Partial<ThemeConfig>
         currentConfig = {
           name: parsed.name || DEFAULT_THEME_CONFIG.name,
+          gloriaPreset: parsed.gloriaPreset,
           colors: { ...DEFAULT_THEME_CONFIG.colors, ...(parsed.colors || {}) },
           typography: { ...DEFAULT_THEME_CONFIG.typography, ...(parsed.typography || {}) }
         }
@@ -117,27 +132,21 @@ export function initTheme(): void {
   void loadInstalledFonts()
 }
 
-export function buildThemeEditorModal(onClose?: () => void): HTMLElement {
-  const modal = document.createElement('div')
-  modal.className = 'modal-backdrop'
-  modal.id = 'theme-editor-modal'
-
+export function buildThemeSettings(panel: HTMLElement, report: (message: string) => void) {
   let draftConfig = structuredClone(currentConfig)
 
-  const renderContent = (): void => {
-    // Collect all font choices
+  const updateFonts = (): void => {
+    const select = panel.querySelector<HTMLSelectElement>('#editor-font-select')!
     const fontList = [...(installedFonts.length > 0 ? installedFonts : DEFAULT_FONTS)]
     const currentFont = draftConfig.typography.editorFont
-    if (!fontList.includes(currentFont)) {
-      fontList.unshift(currentFont)
-    }
+    if (!fontList.includes(currentFont)) fontList.unshift(currentFont)
+    select.replaceChildren(...fontList.map((font) => new Option(font, font)))
+    select.value = currentFont
+  }
 
-    modal.innerHTML = `
-      <div class="modal-dialog theme-editor-dialog">
-        <div class="modal-header">
-          <h3>Detailed Theme & Typography Editor</h3>
-          <button class="modal-close-btn" id="theme-modal-close" title="Close (Esc)">×</button>
-        </div>
+  const renderContent = (): void => {
+    const scrollTop = panel.querySelector('.modal-body')?.scrollTop ?? 0
+    panel.innerHTML = `
         <div class="modal-body theme-editor-body">
           <section class="theme-section">
             <h4>Presets</h4>
@@ -185,11 +194,7 @@ export function buildThemeEditorModal(onClose?: () => void): HTMLElement {
             <h4>Fonts & Typography</h4>
             <div class="theme-row">
               <label for="editor-font-select">Editor Font (Installed)</label>
-              <select id="editor-font-select">
-                ${fontList.map((f) => `
-                  <option value="${f}" ${f === currentFont ? 'selected' : ''}>${f}</option>
-                `).join('')}
-              </select>
+              <select id="editor-font-select"></select>
             </div>
             <div class="theme-row">
               <label for="editor-size-input">Font Size: <span id="size-val">${draftConfig.typography.editorSize}px</span></label>
@@ -223,49 +228,48 @@ export function buildThemeEditorModal(onClose?: () => void): HTMLElement {
             </div>
             <div class="theme-row">
               <label for="ui-font-input">UI Font Family</label>
-              <input type="text" id="ui-font-input" value="${draftConfig.typography.uiFont}">
+              <input type="text" id="ui-font-input">
             </div>
           </section>
         </div>
         <div class="modal-footer">
           <button id="theme-reset-btn" class="secondary-btn">Reset to Default</button>
           <div style="flex: 1"></div>
-          <button id="theme-cancel-btn" class="secondary-btn">Cancel</button>
-          <button id="theme-save-btn" class="primary-btn">Apply & Save</button>
+          <button id="theme-cancel-btn" class="secondary-btn">Discard Changes</button>
+          <button id="theme-save-btn" class="primary-btn">Save Theme</button>
         </div>
-      </div>
     `
 
-    // Wire events
-    const close = (): void => {
-      applyTheme(currentConfig) // revert any unsaved preview
-      modal.remove()
-      if (onClose) onClose()
-    }
-
-    modal.querySelector('#theme-modal-close')!.addEventListener('click', close)
-    modal.querySelector('#theme-cancel-btn')!.addEventListener('click', close)
-    modal.addEventListener('click', (e: MouseEvent) => { if (e.target === modal) close() })
+    panel.querySelector('.modal-body')!.scrollTop = scrollTop
+    updateFonts()
+    panel.querySelector('#theme-cancel-btn')!.addEventListener('click', () => {
+      reset()
+      panel.querySelector<HTMLButtonElement>('#theme-cancel-btn')!.focus()
+      report('Theme changes discarded.')
+    })
 
     // Presets dropdown
-    const presetSelect = modal.querySelector<HTMLSelectElement>('#theme-preset-select')!
+    const presetSelect = panel.querySelector<HTMLSelectElement>('#theme-preset-select')!
     presetSelect.addEventListener('change', () => {
       const selected = presetSelect.value
       if (PRESET_THEMES[selected]) {
         draftConfig.name = selected
+        delete draftConfig.gloriaPreset
         draftConfig.colors = { ...PRESET_THEMES[selected].colors }
         applyTheme(draftConfig)
         renderContent()
+        panel.querySelector<HTMLSelectElement>('#theme-preset-select')!.focus()
       }
     })
 
     // Colors
-    modal.querySelectorAll<HTMLInputElement>('input[data-color-id]').forEach((colorInput: HTMLInputElement) => {
+    panel.querySelectorAll<HTMLInputElement>('input[data-color-id]').forEach((colorInput: HTMLInputElement) => {
       const colorId = colorInput.dataset.colorId as keyof ThemeColors
-      const hexInput = modal.querySelector<HTMLInputElement>(`#hex-${colorId}`)!
+      const hexInput = panel.querySelector<HTMLInputElement>(`#hex-${colorId}`)!
 
       const updateColor = (newVal: string): void => {
         draftConfig.colors[colorId] = newVal
+        if (GLORIA_PRESETS.has(draftConfig.name)) draftConfig.gloriaPreset = draftConfig.name
         draftConfig.name = 'custom'
         presetSelect.value = 'custom'
         applyTheme(draftConfig)
@@ -285,15 +289,15 @@ export function buildThemeEditorModal(onClose?: () => void): HTMLElement {
     })
 
     // Fonts dropdown
-    const fontSelect = modal.querySelector<HTMLSelectElement>('#editor-font-select')!
+    const fontSelect = panel.querySelector<HTMLSelectElement>('#editor-font-select')!
     fontSelect.addEventListener('change', () => {
       draftConfig.typography.editorFont = fontSelect.value
       applyTheme(draftConfig)
     })
 
     // Size slider
-    const sizeInput = modal.querySelector<HTMLInputElement>('#editor-size-input')!
-    const sizeVal = modal.querySelector<HTMLElement>('#size-val')!
+    const sizeInput = panel.querySelector<HTMLInputElement>('#editor-size-input')!
+    const sizeVal = panel.querySelector<HTMLElement>('#size-val')!
     sizeInput.addEventListener('input', () => {
       draftConfig.typography.editorSize = Number(sizeInput.value)
       sizeVal.textContent = sizeInput.value + 'px'
@@ -301,8 +305,8 @@ export function buildThemeEditorModal(onClose?: () => void): HTMLElement {
     })
 
     // Line height slider
-    const lineInput = modal.querySelector<HTMLInputElement>('#editor-line-input')!
-    const lineVal = modal.querySelector<HTMLElement>('#line-val')!
+    const lineInput = panel.querySelector<HTMLInputElement>('#editor-line-input')!
+    const lineVal = panel.querySelector<HTMLElement>('#line-val')!
     lineInput.addEventListener('input', () => {
       draftConfig.typography.editorLineHeight = Number(lineInput.value)
       lineVal.textContent = lineInput.value + 'px'
@@ -310,15 +314,15 @@ export function buildThemeEditorModal(onClose?: () => void): HTMLElement {
     })
 
     // Weight
-    const weightSelect = modal.querySelector<HTMLSelectElement>('#editor-weight-select')!
+    const weightSelect = panel.querySelector<HTMLSelectElement>('#editor-weight-select')!
     weightSelect.addEventListener('change', () => {
       draftConfig.typography.editorWeight = weightSelect.value
       applyTheme(draftConfig)
     })
 
     // Spacing
-    const spacingInput = modal.querySelector<HTMLInputElement>('#editor-spacing-input')!
-    const spacingVal = modal.querySelector<HTMLElement>('#spacing-val')!
+    const spacingInput = panel.querySelector<HTMLInputElement>('#editor-spacing-input')!
+    const spacingVal = panel.querySelector<HTMLElement>('#spacing-val')!
     spacingInput.addEventListener('input', () => {
       draftConfig.typography.editorSpacing = Number(spacingInput.value)
       spacingVal.textContent = spacingInput.value + 'px'
@@ -326,40 +330,46 @@ export function buildThemeEditorModal(onClose?: () => void): HTMLElement {
     })
 
     // Tab size
-    const tabSizeSelect = modal.querySelector<HTMLSelectElement>('#tab-size-select')!
+    const tabSizeSelect = panel.querySelector<HTMLSelectElement>('#tab-size-select')!
     tabSizeSelect.addEventListener('change', () => {
       draftConfig.typography.tabSize = Number(tabSizeSelect.value)
       applyTheme(draftConfig)
     })
 
     // UI font
-    const uiFontInput = modal.querySelector<HTMLInputElement>('#ui-font-input')!
+    const uiFontInput = panel.querySelector<HTMLInputElement>('#ui-font-input')!
+    uiFontInput.value = draftConfig.typography.uiFont
     uiFontInput.addEventListener('input', () => {
       draftConfig.typography.uiFont = uiFontInput.value
       applyTheme(draftConfig)
     })
 
     // Reset button
-    modal.querySelector('#theme-reset-btn')!.addEventListener('click', () => {
+    panel.querySelector('#theme-reset-btn')!.addEventListener('click', () => {
       draftConfig = structuredClone(DEFAULT_THEME_CONFIG)
       applyTheme(draftConfig)
       renderContent()
+      panel.querySelector<HTMLButtonElement>('#theme-reset-btn')!.focus()
     })
 
     // Save button
-    modal.querySelector('#theme-save-btn')!.addEventListener('click', () => {
+    panel.querySelector('#theme-save-btn')!.addEventListener('click', () => {
       setThemeConfig(draftConfig)
-      modal.remove()
-      if (onClose) onClose()
+      report('Theme saved.')
     })
   }
 
-  if (installedFonts.length === 0) {
-    loadInstalledFonts().then(() => {
-      if (modal.isConnected) renderContent()
-    })
+  function reset(): void {
+    draftConfig = structuredClone(currentConfig)
+    if (!panel.hidden) applyTheme(draftConfig)
+    renderContent()
   }
 
   renderContent()
-  return modal
+  if (installedFonts.length === 0) void loadInstalledFonts().then(updateFonts)
+  return {
+    reset,
+    preview: () => applyTheme(draftConfig),
+    endPreview: () => applyTheme(currentConfig)
+  }
 }

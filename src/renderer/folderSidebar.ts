@@ -1,15 +1,16 @@
 import type { QuickApi } from '../shared/quicknoteSession'
 import { baseName } from '../shared/textFiles'
+import { closedFolderIcon, createFileIcon, fileIconForPath, openFolderIcon } from './fileIcons'
 
 export function createFolderSidebar(
   listFolder: QuickApi['listFolder'],
   pathKey: (path: string) => string,
-  openFile: (path: string) => void
+  openFile: (path: string) => void,
+  closeFolder: () => void
 ) {
   const sidebar = document.querySelector<HTMLElement>('#folder-sidebar')!
   const heading = document.querySelector<HTMLElement>('#folder-name')!
   const entries = document.querySelector<HTMLElement>('#folder-entries')!
-  const openButton = document.querySelector<HTMLButtonElement>('#open-folder')!
   const closeButton = document.querySelector<HTMLButtonElement>('#close-folder')!
   const files = new Map<string, HTMLButtonElement>()
   let activePath: string | null = null
@@ -30,6 +31,16 @@ export function createFolderSidebar(
     container.replaceChildren(label)
   }
 
+  function entryLabel(name: string, ...icons: HTMLImageElement[]): HTMLSpanElement {
+    const label = document.createElement('span')
+    label.className = 'folder-entry-label'
+    const title = document.createElement('span')
+    title.className = 'folder-entry-name'
+    title.textContent = name
+    label.append(...icons, title)
+    return label
+  }
+
   async function fill(container: HTMLElement, path: string): Promise<boolean> {
     message(container, 'Loading…')
     try {
@@ -44,7 +55,11 @@ export function createFolderSidebar(
         if (entry.directory) {
           const folder = document.createElement('details')
           const summary = document.createElement('summary')
-          summary.textContent = entry.name
+          const closed = createFileIcon(closedFolderIcon)
+          closed.classList.add('folder-icon-closed')
+          const opened = createFileIcon(openFolderIcon)
+          opened.classList.add('folder-icon-open')
+          summary.append(entryLabel(entry.name, closed, opened))
           summary.title = entry.path
           const nested = document.createElement('div')
           nested.className = 'folder-nested'
@@ -61,7 +76,7 @@ export function createFolderSidebar(
           const button = document.createElement('button')
           button.type = 'button'
           button.className = 'folder-file'
-          button.textContent = entry.name
+          button.append(entryLabel(entry.name, createFileIcon(fileIconForPath(entry.path))))
           button.title = entry.path
           button.onclick = () => openFile(entry.path)
           files.set(pathKey(entry.path), button)
@@ -83,11 +98,12 @@ export function createFolderSidebar(
     current = undefined
   }
 
-  closeButton.onclick = () => {
+  function hide(): void {
     clear()
     sidebar.hidden = true
-    openButton.focus()
   }
+
+  closeButton.onclick = closeFolder
 
   return {
     show(path: string): void {
@@ -100,6 +116,7 @@ export function createFolderSidebar(
       entries.scrollTop = 0
       void fill(root, path)
     },
-    select
+    select,
+    hide
   }
 }

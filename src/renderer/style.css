@@ -24,6 +24,8 @@
   --selection-bg: #264f78;
   --caret-color: #b8d8c9;
   --border-color: #626262;
+  --scrollbar-surface: var(--chrome);
+  --scrollbar-fallback: #fff;
 
   font: var(--ui-size) var(--ui-font);
   color: var(--ink);
@@ -45,6 +47,39 @@
   --selection-bg: #add6ff;
   --caret-color: #1d5a92;
   --border-color: #cccccc;
+  --scrollbar-fallback: #000;
+}
+
+#editor, .reader-wrap { --scrollbar-surface: var(--paper) }
+[data-gloria-preset] #folder-sidebar { --scrollbar-surface: var(--gloria-sidebar) }
+:is(#editor, #folder-entries, .reader-wrap, .modal-body) { scrollbar-gutter: stable }
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-thumb {
+  --scrollbar-foreground: var(--scrollbar-fallback);
+  min-width: 28px;
+  min-height: 28px;
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background-color: transparent;
+  background-clip: padding-box;
+  transition: background-color 150ms ease;
+}
+@supports (color: contrast-color(white)) {
+  ::-webkit-scrollbar-thumb { --scrollbar-foreground: contrast-color(var(--scrollbar-surface)); }
+}
+[data-scrollbar-hover=horizontal]::-webkit-scrollbar-thumb:horizontal,
+[data-scrollbar-hover=vertical]::-webkit-scrollbar-thumb:vertical,
+[data-scrollbar-scrolling=vertical]::-webkit-scrollbar-thumb:vertical {
+  background-color: color-mix(in srgb, var(--scrollbar-foreground) 75%, transparent);
+}
+:root ::-webkit-scrollbar-thumb:hover, :root ::-webkit-scrollbar-thumb:active {
+  background-color: var(--scrollbar-foreground);
+}
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 body {
@@ -61,63 +96,63 @@ body {
 
 /* Titlebar */
 .titlebar {
+  position: relative;
+  z-index: 10;
   height: 30px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 140px 0 10px;
+  padding-left: 10px;
   background: var(--titlebar);
   color: var(--ink);
   -webkit-app-region: drag;
   user-select: none;
 }
 .app-icon { width: 18px; height: 18px; display: block; object-fit: contain; flex-shrink: 0 }
-
-/* Toolbar */
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 34px;
-  padding: 3px 8px;
-  background: var(--chrome);
-  border-bottom: 1px solid var(--border-color);
-  user-select: none;
-}
-.toolbar-left {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.toolbar-spacer {
+#title {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.toolbar-right {
+.window-controls {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  flex: none;
+  height: 100%;
   margin-left: auto;
+  -webkit-app-region: no-drag;
 }
-.toolbar-hover-group {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease;
+.window-controls .window-button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  transition: background-color 150ms ease, color 150ms ease, opacity 150ms ease;
 }
-.toolbar:hover .toolbar-hover-group,
-.toolbar-right:hover .toolbar-hover-group,
-.toolbar-hover-group:focus-within {
-  opacity: 1;
-  pointer-events: auto;
+.window-button:hover { background: color-mix(in srgb, var(--ink) 15%, transparent) }
+.window-button:active { background: color-mix(in srgb, var(--ink) 25%, transparent) }
+.window-button:focus-visible { outline-offset: -2px }
+.window-button:disabled { opacity: 0.45; cursor: default; background: transparent }
+.window-button svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
 }
-.toolbar-nav-group {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
+#settings-btn { opacity: 0 }
+.titlebar:hover #settings-btn, #settings-btn:focus-visible { opacity: 1 }
+#settings-btn svg { width: 17px; height: 17px; stroke-width: 1.5 }
+#window-maximize .restore-symbol,
+#window-maximize[data-maximized=true] .maximize-symbol { display: none }
+#window-maximize[data-maximized=true] .restore-symbol { display: block }
+#window-close:hover { background: #c42b1c; color: #fff }
+#window-close:active { background: #a32418; color: #fff }
+
 button, select, input {
   font: inherit;
   color: inherit;
@@ -129,9 +164,6 @@ button, select, input {
 button { cursor: pointer }
 button:hover, select:hover { border-color: var(--border-color); background: rgba(128, 128, 128, 0.15) }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 1px solid var(--tab-accent) }
-.toolbar button { color: var(--tab-ink); display: inline-flex; align-items: center; gap: 4px }
-.toolbar button:hover { color: var(--ink) }
-.toolbar i { height: 18px; border-left: 1px solid var(--border-color); margin: 0 4px }
 
 .workspace, .editor-pane {
   display: flex;
@@ -172,8 +204,6 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 1px s
 #folder-entries {
   overflow: auto;
   padding: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-color) transparent;
 }
 .folder-nested { padding-left: 13px }
 #folder-entries summary, .folder-file {
@@ -191,6 +221,23 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 1px s
   padding-left: 17px;
   text-align: left;
 }
+.folder-entry-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.folder-entry-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#folder-entries summary .folder-entry-label {
+  display: inline-flex;
+  max-width: calc(100% - 1.25em);
+  vertical-align: middle;
+}
+#folder-entries details:not([open]) > summary .folder-icon-open,
+#folder-entries details[open] > summary .folder-icon-closed { display: none }
 .folder-file[aria-current=true] {
   border-left-color: var(--tab-accent);
   background: var(--tab-active-bg);
@@ -204,24 +251,15 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 1px s
   outline-offset: -1px;
 }
 .folder-file:focus-visible { outline-offset: -1px }
-#open-folder, #close-folder, #folder-entries summary, .folder-file {
+#close-folder, #folder-entries summary, .folder-file {
   transition: background-color 150ms ease, border-color 150ms ease;
 }
-#open-folder:active, #close-folder:active, #folder-entries summary:active, .folder-file:active {
+#close-folder:active, #folder-entries summary:active, .folder-file:active {
   background: var(--selection-bg);
-}
-#open-folder:disabled {
-  opacity: 0.45;
-  background: transparent;
-  border-color: transparent;
-  cursor: default;
 }
 .folder-message {
   padding: 5px 6px;
   color: var(--tab-ink);
-}
-@media (max-width: 650px) {
-  .toolbar, .toolbar-left { flex-wrap: wrap }
 }
 
 /* Tabs container and items (Left aligned, close button on hover) */
@@ -234,7 +272,6 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 1px s
   border-bottom: 1px solid var(--border-color);
   padding-left: 3px;
   background: var(--chrome);
-  scrollbar-width: thin;
 }
 .tab {
   display: inline-flex;
@@ -266,15 +303,30 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 1px s
   background: var(--tab-active-bg);
 }
 .tab-icon {
-  font-size: 11px;
-  opacity: 0.75;
+  display: flex;
+  position: relative;
   flex-shrink: 0;
 }
-/* The unsaved-changes dot. Full opacity and the accent colour, because it is
-   the one thing in the strip that has to be readable at a glance. */
-.tab-icon.dirty {
-  color: var(--tab-accent);
-  opacity: 1;
+.file-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+}
+:root[data-theme=light] .file-icon-default { filter: brightness(0.5) }
+.tab[data-dirty=true] .tab-icon::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 7px;
+  height: 7px;
+  background: var(--tab-accent);
+  border: 1px solid var(--tab-active-bg);
+  border-radius: 50%;
 }
 .tab-title {
   flex: 1;
@@ -416,7 +468,7 @@ main {
   height: 100%;
   overflow: hidden;
 }
-#backdrop {
+#backdrop, #syntax-backdrop {
   position: absolute;
   top: 0;
   left: 0;
@@ -426,9 +478,11 @@ main {
   pointer-events: none;
   z-index: 1;
 }
-#highlights {
+#highlights, #syntax {
   margin: 0;
   padding: 3px 8px;
+  width: max-content;
+  min-width: 100%;
   white-space: pre;
   color: transparent;
   background: transparent;
@@ -437,6 +491,27 @@ main {
   tab-size: var(--tab-size);
   border: 0;
   box-sizing: border-box;
+}
+#syntax {
+  color: var(--ink);
+}
+.syntax-line {
+  display: block;
+  min-height: var(--editor-line-height);
+}
+#editor.syntax-colored { color: transparent }
+#editor.syntax-colored::selection { color: var(--ink) }
+#editor, #highlights, #syntax, .editor-line-measure { font-variant-ligatures: none }
+.editor-line-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  visibility: hidden;
+  white-space: pre;
+  font: var(--editor-weight) var(--editor-size)/var(--editor-line-height) var(--editor-font);
+  letter-spacing: var(--editor-spacing);
+  tab-size: var(--tab-size);
 }
 #editor {
   position: relative;
@@ -471,30 +546,104 @@ mark.find-match.current {
 
 /* Footer */
 footer {
-  display: flex;
+  --status-surface: var(--chrome);
+  --command-ink: #fff;
+  --command-width: 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(9 * var(--command-width) + 8px) minmax(0, 1fr);
   min-height: 24px;
   align-items: center;
   white-space: nowrap;
-  overflow: hidden;
-  background: var(--chrome);
+  background: var(--status-surface);
   border-top: 1px solid var(--border-color);
   font-size: 11px;
 }
-footer span {
+.status-details {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  overflow: hidden;
+}
+.status-details > span {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 1px 12px;
   border-right: 1px solid var(--border-color);
 }
+
+:root[data-theme=light] footer { --command-ink: #000 }
+:root[data-gloria-preset] footer { --status-surface: var(--gloria-status) }
+:root[data-gloria-preset] #folder-sidebar { background: var(--gloria-sidebar) }
+:root[data-gloria-preset] #folder-entries summary:hover,
+:root[data-gloria-preset] .folder-file:hover { background: var(--gloria-list-hover) }
+:root[data-gloria-preset] .folder-file[aria-current=true] { background: var(--gloria-list-selection) }
+:root[data-gloria-preset] .line-current { color: var(--gloria-line-active) }
+.status-commands {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  height: 24px;
+  color: var(--command-ink);
+  user-select: none;
+}
+@supports (color: contrast-color(white)) {
+  .status-commands { color: contrast-color(var(--status-surface)) }
+}
 #status {
-  flex: 1;
-  min-width: 90px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding-left: 6px;
+  padding: 0 6px;
+  color: var(--ink);
 }
-
+#command-trigger, #editor-commands button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--command-width);
+  height: 22px;
+  padding: 0;
+  background: transparent;
+  transition: border-color 150ms ease, opacity 150ms ease;
+}
+#command-trigger {
+  grid-area: 1 / 1;
+  opacity: 0.65;
+}
+#command-trigger:hover { opacity: 1 }
+#command-trigger[aria-expanded=true] { opacity: 0; pointer-events: none }
+#editor-commands {
+  grid-area: 1 / 1;
+  display: flex;
+  flex: none;
+  gap: 1px;
+}
+#editor-commands[hidden] { display: none }
+#command-trigger:focus-visible, #editor-commands button:focus-visible { outline-offset: -2px }
+#command-trigger:active, #editor-commands button:active:enabled { opacity: 0.7 }
+#editor-commands button[aria-pressed=true] { border-color: var(--tab-accent) }
+#editor-commands button:disabled {
+  opacity: 0.4;
+  border-color: transparent;
+  cursor: default;
+}
+#command-trigger svg, #editor-commands svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 @media (max-width: 620px) {
   #metrics { display: none }
-  footer span { padding: 1px 6px }
+  .status-details > span { padding: 1px 6px }
+}
+@media (max-width: 450px) {
+  footer { --command-width: 20px }
+  #position, #insert-mode { display: none }
 }
 
 /* Modals */
@@ -735,63 +884,75 @@ footer span {
 }
 .shortcut-reset-item-btn:hover { opacity: 1; color: var(--tab-accent) }
 
-/* Settings Modal Details */
-.settings-section {
+/* Settings */
+.settings-dialog {
+  max-width: 760px;
+  height: min(680px, 100%);
+  max-height: none;
+}
+.settings-tabs {
   display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  gap: 2px 3px;
+  padding: 0 8px;
+  background: var(--titlebar);
+  border-bottom: 1px solid var(--border-color);
+  user-select: none;
+}
+.settings-tabs [role=tab] {
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.settings-tabs [role=tab][aria-selected=true] {
+  border-bottom-color: var(--tab-accent);
+  background: var(--chrome);
+}
+.settings-tabs [role=tab]:active { background: var(--selection-bg) }
+.settings-tabs [role=tab]:focus-visible { outline-offset: -3px }
+.settings-tabs [role=tab]:disabled { opacity: 0.45; cursor: default }
+.settings-panel {
+  display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 6px;
+  min-height: 0;
+  min-width: 0;
 }
-.settings-section h4 {
+.settings-panel[hidden] { display: none }
+.settings-panel .modal-footer { flex-wrap: wrap }
+.settings-action p {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
 }
-.settings-section p {
-  margin: 0;
-  font-size: 12px;
-  opacity: 0.8;
-}
-.settings-section button {
-  align-self: flex-start;
-  margin-top: 4px;
-}
-.settings-section.danger-zone {
+.settings-action button { align-self: flex-start }
+.settings-action button:active { filter: brightness(0.85) }
+.settings-action button:disabled { opacity: 0.45; cursor: default; filter: none }
+.settings-notice {
+  flex: none;
+  padding: 8px 16px;
   border-top: 1px solid var(--border-color);
-  padding-top: 12px;
-}
-.settings-banner {
-  padding: 8px 12px;
-  border-radius: 4px;
-  background: rgba(129, 187, 170, 0.2);
-  border: 1px solid var(--tab-accent);
+  background: var(--titlebar);
+  overflow-wrap: anywhere;
   font-size: 12px;
+}
+.settings-notice:empty { display: none }
+@media (max-width: 520px) {
+  .settings-panel .shortcut-header-row, .settings-panel .shortcut-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(90px, auto) 25px;
+    gap: 2px 6px;
+  }
+  .settings-panel .col-name { grid-column: 1; grid-row: 1; width: auto }
+  .settings-panel .col-desc { grid-column: 1; grid-row: 2 }
+  .settings-panel .shortcut-header-row .col-desc { display: none }
+  .settings-panel .col-key { grid-column: 2; grid-row: 1 / span 2; width: auto }
+  .settings-panel .col-act { grid-column: 3; grid-row: 1 / span 2; width: auto }
 }
 
-/* Read Mode & Markdown Preview */
-.read-mode-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 6px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  color: var(--tab-ink);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-.read-mode-btn:hover {
-  color: var(--ink);
-  background: rgba(128, 128, 128, 0.15);
-  border-color: var(--border-color);
-}
-.read-mode-btn.active {
-  background: var(--tab-accent);
-  color: #121212;
-  border-color: var(--tab-accent);
-}
-.glasses-icon {
-  display: block;
-}
+/* Markdown Preview */
 
 .reader-wrap {
   flex: 1;

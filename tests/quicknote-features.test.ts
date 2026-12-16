@@ -25,6 +25,13 @@ describe('Quick Note Theme Presets and Defaults', () => {
       expect(colors.tabAccent).toBeDefined()
     }
   })
+
+  it('offers the four Gloria presets with their editor and accent colors', () => {
+    expect(PRESET_THEMES.gloria.colors).toMatchObject({ paper: '#000c18', tabAccent: '#ff4d4d' })
+    expect(PRESET_THEMES['gloria-matrix'].colors).toMatchObject({ paper: '#000802', tabAccent: '#00FF41' })
+    expect(PRESET_THEMES['gloria-cyber'].colors).toMatchObject({ paper: '#020813', tabAccent: '#00ffff' })
+    expect(PRESET_THEMES['gloria-crimson'].colors).toMatchObject({ paper: '#090002', tabAccent: '#ff0033' })
+  })
 })
 
 describe('Quick Note Shortcut Matcher', () => {

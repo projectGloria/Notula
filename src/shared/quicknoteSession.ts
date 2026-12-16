@@ -20,6 +20,8 @@ export interface Draft {
   updatedAt: number
   text: string
   cursor: number
+  scrollTop?: number
+  scrollLeft?: number
   /** Absolute path once this buffer is a file; absent for a scratch draft. */
   filePath?: string | null
   /** Contents as last read from or written to disk, for the dirty check. */
@@ -63,6 +65,9 @@ export function parseSession(value: unknown): Session {
     if (!b || typeof b.id !== 'string' || ids.has(b.id) || typeof b.text !== 'string' ||
       !Number.isFinite(b.createdAt) || !Number.isFinite(b.updatedAt) ||
       !Number.isInteger(b.cursor) || b.cursor < 0 || b.cursor > b.text.length) throw new Error('Invalid draft')
+    for (const offset of [b.scrollTop, b.scrollLeft]) {
+      if (offset !== undefined && (!Number.isFinite(offset) || offset < 0)) throw new Error('Invalid draft scroll position')
+    }
     // The file-backed fields are optional, but a present one that is the wrong
     // shape means the cache is not what it claims and is not worth guessing at.
     if (b.filePath !== undefined && b.filePath !== null && typeof b.filePath !== 'string') {
@@ -125,6 +130,9 @@ export interface QuickApi {
   /** Ask where to put it, then write it. Used for scratch drafts and Save As. */
   saveAs(draft: Draft): Promise<FileSaveResult>
   close(): void
+  minimize(): void
+  toggleMaximize(): void
+  onWindowMaximized(callback: (maximized: boolean) => void): void
   onFlush(callback: (token: number) => void): void
   flushed(token: number, error?: string): void
   /** Native open dialog, then read whatever was chosen. */

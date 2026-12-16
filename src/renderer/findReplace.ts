@@ -189,6 +189,8 @@ export class FindReplaceController {
       this.backdropEl = document.querySelector('#backdrop')
     }
     if (this.backdropEl) {
+      this.backdropEl.style.right = `${this.editor.offsetWidth - this.editor.clientWidth}px`
+      this.backdropEl.style.bottom = `${this.editor.offsetHeight - this.editor.clientHeight}px`
       this.backdropEl.scrollTop = this.editor.scrollTop
       this.backdropEl.scrollLeft = this.editor.scrollLeft
     }

@@ -29,6 +29,7 @@ export default defineConfig({
     }
   },
   renderer: {
+    worker: { format: 'es' },
     resolve: {
       alias: {
         '@shared': resolve('src/shared')
